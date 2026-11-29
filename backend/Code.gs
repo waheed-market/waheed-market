@@ -66,12 +66,24 @@ function now_() { return new Date().toISOString(); }
 // الإعدادات في Script Properties (مش في الكود): ONESIGNAL_APP_ID + ONESIGNAL_REST_API_KEY.
 // بيتبعت للمشتركين اللي عليهم تاج role=owner بس (صاحب المحل بيتعمله التاج من التطبيق لما يدخل المدير).
 // أي فشل هنا مبيأثرش على تسجيل الطلب أبداً — الدالة مبتطلعش خطأ لبرّه.
+function logPush_(orderId, code, recips, note) {
+  try {
+    var ss = ss_();
+    var sh = ss.getSheetByName('PushLog');
+    if (!sh) {
+      sh = ss.insertSheet('PushLog');
+      sh.appendRow(['time', 'order_id', 'http_code', 'recipients', 'note']);
+    }
+    sh.appendRow([new Date(), orderId, code, recips, String(note || '').slice(0, 500)]);
+  } catch (e) {}
+}
+
 function notifyOwnerNewOrder_(orderId, total, itemCount, customerName, phone) {
   try {
     var props = PropertiesService.getScriptProperties();
     var appId = props.getProperty('ONESIGNAL_APP_ID') || '';
     var apiKey = props.getProperty('ONESIGNAL_REST_API_KEY') || '';
-    if (!appId || !apiKey) return;
+    if (!appId || !apiKey) { logPush_(orderId, 'NO_KEY', '', 'missing ONESIGNAL_APP_ID or ONESIGNAL_REST_API_KEY'); return; }
     var msg = 'طلب جديد #' + orderId + ' — ' + itemCount + ' صنف، الإجمالي ' + total + ' جنيه'
       + (customerName ? ' — ' + customerName : '') + (phone ? ' (' + phone + ')' : '');
     var payload = {
@@ -86,11 +98,16 @@ function notifyOwnerNewOrder_(orderId, total, itemCount, customerName, phone) {
       headers: { Authorization: 'Basic ' + apiKey },
       payload: JSON.stringify(payload), muteHttpExceptions: true
     });
+    var code = resp.getResponseCode();
+    var body = resp.getContentText();
+    var recips = '';
     try {
-      var r = JSON.parse(resp.getContentText());
+      var r = JSON.parse(body);
+      recips = (r && r.recipients != null ? r.recipients : '');
       if (r && r.errors) Logger.log('OneSignal push errors for order #' + orderId + ': ' + JSON.stringify(r.errors));
     } catch (e2) {}
-  } catch (e) { Logger.log('notifyOwnerNewOrder_ failed: ' + e); }
+    logPush_(orderId, code, recips, body);
+  } catch (e) { Logger.log('notifyOwnerNewOrder_ failed: ' + e); try { logPush_(orderId, 'EXC', '', String(e)); } catch (e3) {} }
 }
 
 function productView_(p) {
