@@ -1,0 +1,435 @@
+// وحيد ماركت - Backend API (Google Apps Script)
+// Database: Google Sheet "وحيد ماركت - قاعدة البيانات"
+// Client calls: POST JSON with Content-Type: text/plain (simple request, no preflight)
+// Body: {action, token, ...params}  ->  {ok:true, ...} or {ok:false, error:"..."}
+
+var SPREADSHEET_ID = '1C18HwwZRLJeYhsIznHmz76ChhhpodXfjtVYO1-idjnI';
+
+function ss_() { return SpreadsheetApp.openById(SPREADSHEET_ID); }
+function sheet_(name) { return ss_().getSheetByName(name); }
+
+function rows_(name) {
+  var sh = sheet_(name);
+  if (!sh) return [];
+  var vals = sh.getDataRange().getValues();
+  if (vals.length < 2) return [];
+  var headers = vals[0];
+  var out = [];
+  for (var i = 1; i < vals.length; i++) {
+    var r = {};
+    for (var j = 0; j < headers.length; j++) r[headers[j]] = vals[i][j];
+    r._row = i + 1;
+    out.push(r);
+  }
+  return out;
+}
+
+function sha256_(s) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8);
+  var hex = '';
+  for (var i = 0; i < bytes.length; i++) {
+    var v = bytes[i] & 0xFF;
+    hex += ('0' + v.toString(16)).slice(-2);
+  }
+  return hex;
+}
+
+function tokenFor_(username, hash) { return sha256_(username + ':' + hash); }
+
+function findAdmin_(username) {
+  var admins = rows_('Admins');
+  for (var i = 0; i < admins.length; i++) {
+    if (String(admins[i].username) === String(username)) return admins[i];
+  }
+  return null;
+}
+
+function auth_(token) {
+  if (!token) return null;
+  var admins = rows_('Admins');
+  for (var i = 0; i < admins.length; i++) {
+    var a = admins[i];
+    if (String(a.is_active).toUpperCase() !== 'TRUE') continue;
+    if (!a.password_hash) continue;
+    if (tokenFor_(a.username, a.password_hash) === token) {
+      return { username: String(a.username), role: String(a.role), row: a._row };
+    }
+  }
+  return null;
+}
+
+function num_(v, d) { var n = Number(v); return isNaN(n) ? (d === undefined ? 0 : d) : n; }
+function bool_(v) { return v === true || String(v).toUpperCase() === 'TRUE'; }
+function now_() { return new Date().toISOString(); }
+
+// ---- OneSignal push: إشعار طلب جديد لصاحب المحل (2026-11-29) ----
+// الإعدادات في Script Properties (مش في الكود): ONESIGNAL_APP_ID + ONESIGNAL_REST_API_KEY.
+// بيتبعت للمشتركين اللي عليهم تاج role=owner بس (صاحب المحل بيتعمله التاج من التطبيق لما يدخل المدير).
+// أي فشل هنا مبيأثرش على تسجيل الطلب أبداً — الدالة مبتطلعش خطأ لبرّه.
+function notifyOwnerNewOrder_(orderId, total, itemCount, customerName, phone) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var appId = props.getProperty('ONESIGNAL_APP_ID') || '';
+    var apiKey = props.getProperty('ONESIGNAL_REST_API_KEY') || '';
+    if (!appId || !apiKey) return;
+    var msg = 'طلب جديد #' + orderId + ' — ' + itemCount + ' صنف، الإجمالي ' + total + ' جنيه'
+      + (customerName ? ' — ' + customerName : '') + (phone ? ' (' + phone + ')' : '');
+    var payload = {
+      app_id: appId,
+      headings: { en: 'وحيد ماركت — طلب جديد 🛒', ar: 'وحيد ماركت — طلب جديد 🛒' },
+      contents: { en: msg, ar: msg },
+      filters: [{ field: 'tag', key: 'role', relation: '=', value: 'owner' }],
+      url: 'https://waheed-market.vercel.app/'
+    };
+    var resp = UrlFetchApp.fetch('https://api.onesignal.com/notifications', {
+      method: 'post', contentType: 'application/json',
+      headers: { Authorization: 'Basic ' + apiKey },
+      payload: JSON.stringify(payload), muteHttpExceptions: true
+    });
+    try {
+      var r = JSON.parse(resp.getContentText());
+      if (r && r.errors) Logger.log('OneSignal push errors for order #' + orderId + ': ' + JSON.stringify(r.errors));
+    } catch (e2) {}
+  } catch (e) { Logger.log('notifyOwnerNewOrder_ failed: ' + e); }
+}
+
+function productView_(p) {
+  return {
+    id: num_(p.id), name: String(p.name || ''), category: String(p.category || ''),
+    subcategory: String(p.subcategory || ''),
+    price: num_(p.price), old_price: (p.old_price === '' || p.old_price == null) ? null : num_(p.old_price),
+    unit: String(p.unit || ''), emoji: String(p.emoji || '🛒'),
+    available: bool_(p.available), image_url: p.image_url ? String(p.image_url) : null
+  };
+}
+function categoryView_(c) {
+  return { id: num_(c.id), name: String(c.name || ''), emoji: String(c.emoji || '🛒'), image_url: c.image_url ? String(c.image_url) : null };
+}
+function settingsMap_() {
+  var m = {};
+  rows_('Settings').forEach(function (r) { m[String(r.key)] = r.value; });
+  return {
+    store_name: m.store_name || 'وحيد ماركت',
+    whatsapp: String(m.whatsapp || ''),
+    delivery_fee: num_(m.delivery_fee, 30),
+    free_delivery_threshold: num_(m.free_delivery_threshold, 500),
+    vodafone_cash_number: String(m.vodafone_cash_number || ''),
+    instapay_number: String(m.instapay_number || '')
+  };
+}
+function getCatalog_() {
+  var cats = rows_('Categories').map(categoryView_);
+  var prods = rows_('Products').map(productView_);
+  cats.forEach(function (c) { c.product_count = prods.filter(function (p) { return p.category === c.name; }).length; });
+  return { categories: cats, products: prods, settings: settingsMap_() };
+}
+function nextId_(name) {
+  var max = 0;
+  rows_(name).forEach(function (r) { max = Math.max(max, num_(r.id)); });
+  return max + 1;
+}
+function lock_() { var l = LockService.getScriptLock(); l.tryLock(15000); return l; }
+
+// ---------- catalog mutations (applied directly, owner only) ----------
+function applyAddProduct_(d) {
+  var id = nextId_('Products');
+  sheet_('Products').appendRow([id, d.name, d.category, num_(d.price), d.old_price == null ? '' : num_(d.old_price), d.unit || '', d.emoji || '🛒', d.available === false ? false : true, d.image_url || '', d.subcategory || '']);
+  return id;
+}
+function findRowById_(name, id) {
+  var list = rows_(name);
+  for (var i = 0; i < list.length; i++) if (num_(list[i].id) === num_(id)) return list[i];
+  return null;
+}
+function applyUpdateProduct_(d) {
+  var r = findRowById_('Products', d.id);
+  if (!r) throw new Error('المنتج مش موجود');
+  /* لو التعديل جاي من نسخة قديمة من التطبيق من غير subcategory، نحافظ على القيمة المخزنة بدل ما نمسحها */
+  var sub = (d.subcategory === undefined || d.subcategory === null) ? String(r.subcategory || '') : String(d.subcategory);
+  sheet_('Products').getRange(r._row, 1, 1, 10).setValues([[num_(d.id), d.name, d.category, num_(d.price), d.old_price == null ? '' : num_(d.old_price), d.unit || '', d.emoji || '🛒', d.available === false ? false : true, d.image_url || '', sub]]);
+  return num_(d.id);
+}
+function applyDeleteProduct_(id) {
+  var r = findRowById_('Products', id);
+  if (!r) throw new Error('المنتج مش موجود');
+  sheet_('Products').deleteRow(r._row);
+  return true;
+}
+function applyAddCategory_(d) {
+  var id = nextId_('Categories');
+  sheet_('Categories').appendRow([id, d.name, d.emoji || '🛒', d.image_url || '']);
+  return id;
+}
+function applyUpdateCategory_(d) {
+  var r = findRowById_('Categories', d.id);
+  if (!r) throw new Error('القسم مش موجود');
+  var oldName = String(r.name);
+  sheet_('Categories').getRange(r._row, 1, 1, 4).setValues([[num_(d.id), d.name, d.emoji || '🛒', d.image_url || '']]);
+  if (d.name !== oldName) {
+    rows_('Products').forEach(function (p) {
+      if (String(p.category) === oldName) sheet_('Products').getRange(p._row, 3).setValue(d.name);
+    });
+  }
+  return num_(d.id);
+}
+function applyDeleteCategory_(id) {
+  var r = findRowById_('Categories', id);
+  if (!r) throw new Error('القسم مش موجود');
+  var used = rows_('Products').some(function (p) { return String(p.category) === String(r.name); });
+  if (used) throw new Error('القسم ده لسه فيه منتجات، احذف منتجاته الأول');
+  sheet_('Categories').deleteRow(r._row);
+  return true;
+}
+function applyChange_(kind, data) {
+  if (kind === 'add_product') return applyAddProduct_(data);
+  if (kind === 'update_product') return applyUpdateProduct_(data);
+  if (kind === 'delete_product') return applyDeleteProduct_(data.id);
+  if (kind === 'add_category') return applyAddCategory_(data);
+  if (kind === 'update_category') return applyUpdateCategory_(data);
+  if (kind === 'delete_category') return applyDeleteCategory_(data.id);
+  throw new Error('نوع تعديل مش معروف: ' + kind);
+}
+
+function pendingSummary_(kind, data) {
+  var map = {
+    add_product: 'إضافة منتج', update_product: 'تعديل منتج', delete_product: 'حذف منتج',
+    add_category: 'إضافة قسم', update_category: 'تعديل قسم', delete_category: 'حذف قسم'
+  };
+  var name = data.name || data.category || ('#' + (data.id || ''));
+  var extra = '';
+  if (data.price != null) extra += ' • السعر: ' + data.price + ' جنيه';
+  if (data.category) extra += ' • القسم: ' + data.category;
+  if (data.subcategory) extra += ' • قسم فرعي: ' + data.subcategory;
+  if (data.available === false) extra += ' • غير متوفر';
+  if (data.available === true) extra += ' • متوفر';
+  return (map[kind] || kind) + ': ' + name + extra;
+}
+
+// ---------- HTTP ----------
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+function doGet(e) {
+  try {
+    return json_({ ok: true, action: 'getCatalog', data: getCatalog_() });
+  } catch (err) {
+    return json_({ ok: false, error: String(err) });
+  }
+}
+function doPost(e) {
+  var lock = null;
+  try {
+    var body = {};
+    try { body = JSON.parse(e.postData.contents); } catch (err2) { body = e.parameter || {}; }
+    var action = body.action;
+    if (!action) return json_({ ok: false, error: 'مفيش action' });
+
+    // ---- public: login / setup / catalog / order ----
+    if (action === 'login') {
+      var admin = findAdmin_(body.username);
+      if (!admin) return json_({ ok: false, error: 'اسم الدخول أو كلمة السر غلط' });
+      if (String(admin.is_active).toUpperCase() !== 'TRUE') return json_({ ok: false, error: 'الحساب ده موقوف، كلّم صاحب المحل' });
+      if (!admin.password_hash) return json_({ ok: false, error: 'SETUP_REQUIRED' });
+      if (sha256_(String(body.password || '')) !== String(admin.password_hash)) return json_({ ok: false, error: 'اسم الدخول أو كلمة السر غلط' });
+      return json_({ ok: true, token: tokenFor_(admin.username, admin.password_hash), role: String(admin.role), username: String(admin.username) });
+    }
+    if (action === 'setupOwnerPassword') {
+      var adm = findAdmin_(body.username);
+      if (!adm || String(adm.role) !== 'owner') return json_({ ok: false, error: 'مش مسموح' });
+      if (adm.password_hash) return json_({ ok: false, error: 'كلمة السر متسجلة أصلاً' });
+      if (!body.password || String(body.password).length < 4) return json_({ ok: false, error: 'كلمة السر لازم تبقى 4 حروف على الأقل' });
+      lock = lock_();
+      sheet_('Admins').getRange(adm._row, 2).setValue(sha256_(String(body.password)));
+      return json_({ ok: true, token: tokenFor_(adm.username, sha256_(String(body.password))), role: 'owner', username: String(adm.username) });
+    }
+    if (action === 'getCatalog') {
+      return json_({ ok: true, data: getCatalog_() });
+    }
+    if (action === 'placeOrder') {
+      var settings = settingsMap_();
+      var catalog = rows_('Products');
+      var byId = {};
+      catalog.forEach(function (p) { byId[num_(p.id)] = p; });
+      if (!body.customer_name || !body.phone || !body.address) return json_({ ok: false, error: 'الاسم والتليفون والعنوان مطلوبين' });
+      var items = body.items || [];
+      if (!items.length) return json_({ ok: false, error: 'السلة فاضية' });
+      var subtotal = 0, cleanItems = [];
+      for (var i = 0; i < items.length; i++) {
+        var p = byId[num_(items[i].id)];
+        if (!p) return json_({ ok: false, error: 'منتج مش موجود' });
+        var qty = Math.max(1, Math.floor(num_(items[i].qty, 1)));
+        subtotal += num_(p.price) * qty;
+        cleanItems.push({ id: num_(p.id), name: String(p.name), price: num_(p.price), qty: qty, preorder: !bool_(p.available) });
+      }
+      var delivery = subtotal >= settings.free_delivery_threshold ? 0 : settings.delivery_fee;
+      var total = subtotal + delivery;
+      var source = (body.source === 'whatsapp') ? 'whatsapp' : 'app';
+      var clientKey = String(body.client_order_id || '');
+      lock = lock_();
+      // منع التكرار: نفس مفتاح العميل لا يسجّل طلبين (إعادة إرسال / ضغطة مزدوجة)
+      if (clientKey) {
+        var dup = rows_('Orders').filter(function (o) { return String(o.client_order_id || '') === clientKey; })[0];
+        if (dup) {
+          var dupSub = 0;
+          try { JSON.parse(dup.items || '[]').forEach(function (it) { dupSub += num_(it.price) * num_(it.qty, 1); }); } catch (e2) {}
+          return json_({ ok: true, order_id: num_(dup.id), total: num_(dup.total), delivery: num_(dup.total) - dupSub, duplicate: true });
+        }
+      }
+      var orderId = nextId_('Orders');
+      sheet_('Orders').appendRow([orderId, body.customer_name, String(body.phone), body.address, body.notes || '', body.payment_method || 'cash', JSON.stringify(cleanItems), total, 'new', now_(), source, clientKey]);
+      notifyOwnerNewOrder_(orderId, total, cleanItems.length, body.customer_name, String(body.phone));
+      return json_({ ok: true, order_id: orderId, total: total, delivery: delivery });
+    }
+
+    // ---- authed actions ----
+    var me = auth_(body.token);
+    if (!me) return json_({ ok: false, error: 'انتهت الجلسة، ادخل تاني' });
+    var isOwner = me.role === 'owner';
+
+    if (action === 'getOrders') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      var orders = rows_('Orders').map(function (o) {
+        return { id: num_(o.id), customer_name: o.customer_name, phone: o.phone, address: o.address, notes: o.notes, payment_method: o.payment_method, source: o.source || 'app', items: o.items, total: num_(o.total), status: o.status, created_at: o.created_at };
+      }).reverse();
+      return json_({ ok: true, data: orders });
+    }
+    if (action === 'setOrderStatus') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      var ord = findRowById_('Orders', body.id);
+      if (!ord) return json_({ ok: false, error: 'الطلب مش موجود' });
+      lock = lock_();
+      sheet_('Orders').getRange(ord._row, 9).setValue(body.status);
+      return json_({ ok: true });
+    }
+    if (action === 'updateSettings') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      lock = lock_();
+      var s = body.settings || {};
+      var keys = ['store_name', 'whatsapp', 'delivery_fee', 'free_delivery_threshold', 'vodafone_cash_number', 'instapay_number'];
+      var existing = rows_('Settings');
+      keys.forEach(function (k) {
+        if (s[k] === undefined) return;
+        var found = null;
+        existing.forEach(function (r) { if (String(r.key) === k) found = r; });
+        if (found) sheet_('Settings').getRange(found._row, 2).setValue(String(s[k]));
+        else sheet_('Settings').appendRow([k, String(s[k])]);
+      });
+      return json_({ ok: true, data: settingsMap_() });
+    }
+    // ---- assistants: multiple allowed, keyed by username (owner only) ----
+    function assistantRow_(username) {
+      var list = rows_('Admins');
+      for (var i = 0; i < list.length; i++) {
+        if (String(list[i].role) === 'assistant' && String(list[i].username) === String(username)) return list[i];
+      }
+      return null;
+    }
+    if (action === 'listAssistants') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      var asstList = rows_('Admins').filter(function (a) { return String(a.role) === 'assistant'; }).map(function (a) {
+        return { username: String(a.username), is_active: bool_(a.is_active), created_at: a.created_at || '' };
+      });
+      return json_({ ok: true, data: asstList });
+    }
+    if (action === 'getAssistant') {
+      // backward compat: first assistant (old single-assistant UI)
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      var asst = rows_('Admins').filter(function (a) { return String(a.role) === 'assistant'; })[0];
+      if (!asst) return json_({ ok: true, data: null });
+      return json_({ ok: true, data: { username: String(asst.username), is_active: bool_(asst.is_active) } });
+    }
+    if (action === 'setAssistant') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      var uname = String(body.username || '').trim();
+      if (!uname || !body.password || String(body.password).length < 4) return json_({ ok: false, error: 'اكتب اسم دخول وكلمة سر (4 حروف على الأقل)' });
+      var ownerRow = findAdmin_(uname);
+      if (ownerRow && String(ownerRow.role) === 'owner') return json_({ ok: false, error: 'الاسم ده مستخدم لصاحب المحل، اختار اسم تاني' });
+      lock = lock_();
+      var cur = assistantRow_(uname);
+      if (cur) {
+        // same username: update password + reactivate
+        sheet_('Admins').getRange(cur._row, 2, 1, 3).setValues([[sha256_(String(body.password)), 'assistant', true]]);
+      } else {
+        sheet_('Admins').appendRow([uname, sha256_(String(body.password)), 'assistant', true, now_()]);
+      }
+      return json_({ ok: true });
+    }
+    if (action === 'setAssistantActive') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      lock = lock_();
+      var cur2 = body.username ? assistantRow_(body.username) : rows_('Admins').filter(function (a) { return String(a.role) === 'assistant'; })[0];
+      if (!cur2) return json_({ ok: false, error: 'مفيش أدمن مساعد بالاسم ده' });
+      sheet_('Admins').getRange(cur2._row, 4).setValue(body.is_active ? true : false);
+      return json_({ ok: true });
+    }
+    if (action === 'setAssistantPassword') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      if (!body.password || String(body.password).length < 4) return json_({ ok: false, error: 'كلمة السر لازم تبقى 4 حروف على الأقل' });
+      lock = lock_();
+      var cur3 = body.username ? assistantRow_(body.username) : rows_('Admins').filter(function (a) { return String(a.role) === 'assistant'; })[0];
+      if (!cur3) return json_({ ok: false, error: 'مفيش أدمن مساعد بالاسم ده' });
+      sheet_('Admins').getRange(cur3._row, 2).setValue(sha256_(String(body.password)));
+      return json_({ ok: true });
+    }
+    if (action === 'deleteAssistant') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      lock = lock_();
+      var cur4 = assistantRow_(body.username);
+      if (!cur4) return json_({ ok: false, error: 'مفيش أدمن مساعد بالاسم ده' });
+      sheet_('Admins').deleteRow(cur4._row);
+      return json_({ ok: true });
+    }
+
+    // ---- catalog edits: owner applies now, assistant queues pending ----
+    var editActions = ['add_product', 'update_product', 'delete_product', 'add_category', 'update_category', 'delete_category'];
+    if (editActions.indexOf(action) !== -1) {
+      var data = body.data || {};
+      lock = lock_();
+      if (isOwner) {
+        var res = applyChange_(action, data);
+        return json_({ ok: true, applied: true, result: res });
+      }
+      var pid = nextId_('PendingChanges');
+      sheet_('PendingChanges').appendRow([pid, action, JSON.stringify(data), 'pending', me.username, now_()]);
+      return json_({ ok: true, applied: false, pending: true, pending_id: pid, message: 'التعديل اتبعت للاعتماد ومش هيظهر في الكتالوج قبل ما صاحب المحل يعتمده' });
+    }
+    if (action === 'listPendingChanges') {
+      var all = rows_('PendingChanges').map(function (r) {
+        var payload = {};
+        try { payload = JSON.parse(r.payload || '{}'); } catch (e2) {}
+        return { id: num_(r.id), type: r.type, payload: payload, summary: pendingSummary_(r.type, payload), status: r.status, created_by: r.created_by, created_at: r.created_at };
+      }).reverse();
+      if (!isOwner) all = all.filter(function (r) { return r.created_by === me.username; });
+      return json_({ ok: true, data: all });
+    }
+    if (action === 'approvePendingChange') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      var ch = findRowById_('PendingChanges', body.id);
+      if (!ch) return json_({ ok: false, error: 'التعديل مش موجود' });
+      if (String(ch.status) !== 'pending') return json_({ ok: false, error: 'التعديل ده اتراجع أصلاً' });
+      var payload = JSON.parse(ch.payload || '{}');
+      lock = lock_();
+      try {
+        applyChange_(String(ch.type), payload);
+      } catch (err3) {
+        return json_({ ok: false, error: String(err3.message || err3) });
+      }
+      sheet_('PendingChanges').getRange(ch._row, 4).setValue('approved');
+      return json_({ ok: true });
+    }
+    if (action === 'rejectPendingChange') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      var ch2 = findRowById_('PendingChanges', body.id);
+      if (!ch2) return json_({ ok: false, error: 'التعديل مش موجود' });
+      lock = lock_();
+      sheet_('PendingChanges').getRange(ch2._row, 4).setValue('rejected');
+      return json_({ ok: true });
+    }
+
+    return json_({ ok: false, error: 'action مش معروف: ' + action });
+  } catch (err) {
+    return json_({ ok: false, error: String(err && err.message ? err.message : err) });
+  } finally {
+    if (lock) { try { lock.releaseLock(); } catch (e3) {} }
+  }
+}
