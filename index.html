@@ -712,8 +712,8 @@ function groupBySub(items){
     if (!g[s2]) { g[s2] = []; order.push(s2); }
     g[s2].push(p);
   });
-  /* المتوفر أولاً داخل كل قسم فرعي عشان العميل يلاقي اللي يقدر يطلبه بسرعة */
-  order.forEach(function(s2){ g[s2].sort(function(a,b){ return (b.available?1:0) - (a.available?1:0); }); });
+  /* الترتيب بالسعر من الأرخص للأغلى داخل كل قسم فرعي (قرار صاحب المحل 2026-11-29) */
+  order.forEach(function(s2){ g[s2].sort(function(a,b){ return Number(a.price||0) - Number(b.price||0); }); });
   var out = {};
   order.forEach(function(s2){ out[s2] = g[s2]; });
   return out;
