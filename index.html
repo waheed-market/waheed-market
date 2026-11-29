@@ -705,6 +705,7 @@ function subcatNamesFor(cat){
   names.push("أخرى");
   return names;
 }
+function byPrice(a,b){ return Number(a.price||0) - Number(b.price||0); }
 function groupBySub(items){
   var g = {}, order = [];
   items.forEach(function(p){
@@ -713,7 +714,7 @@ function groupBySub(items){
     g[s2].push(p);
   });
   /* الترتيب بالسعر من الأرخص للأغلى داخل كل قسم فرعي (قرار صاحب المحل 2026-11-29) */
-  order.forEach(function(s2){ g[s2].sort(function(a,b){ return Number(a.price||0) - Number(b.price||0); }); });
+  order.forEach(function(s2){ g[s2].sort(byPrice); });
   var out = {};
   order.forEach(function(s2){ out[s2] = g[s2]; });
   return out;
@@ -751,18 +752,17 @@ function renderList(){
       grid.className = "prod-grid";
       grid.innerHTML = groups[state.currentSub].map(productCard).join("");
     } else if (names.length > 1) {
-      grid.className = "";
-      var html = "";
-      names.forEach(function(n){ html += '<h3 class="subhead">'+esc(n)+'</h3><div class="prod-grid">' + groups[n].map(productCard).join("") + '</div>'; });
-      grid.innerHTML = html;
+      /* «الكل»: قايمة واحدة مسطّحة مرتبة بالسعر من الأرخص للأغلى (مش مجموعات — عشان السعر ما يرجعش يعلى مع كل مجموعة جديدة) */
+      grid.className = "prod-grid";
+      grid.innerHTML = items.slice().sort(byPrice).map(productCard).join("");
     } else {
       grid.className = "prod-grid";
-      grid.innerHTML = items.map(productCard).join("");
+      grid.innerHTML = items.slice().sort(byPrice).map(productCard).join("");
     }
   } else {
     chips.classList.add("hidden");
     grid.className = "prod-grid";
-    grid.innerHTML = items.map(productCard).join("");
+    grid.innerHTML = items.slice().sort(byPrice).map(productCard).join("");
   }
   $("listEmpty").classList.toggle("hidden", items.length > 0);
   bindProductCards(grid);
