@@ -548,7 +548,7 @@ var SHOW_ALTO_ONLY = true;
 /* أقسام معروضة كاملة من كل المحلات رغم قاعدة ألتو بس (قرار صاحب المحل 2026-11-29: الشاي والقهوة يظهر كلها عشان الشاي عند ألتو مش كفاية — ليبتون والعروسة أغلبهم من هداية وجرين) */
 var SHOW_ALL_CATEGORIES = { "القهوة والشاي": true };
 /* منتجات أساسية تظهر دايماً للعميل حتى لو من جرين/هداية (قرار صاحب المحل 2026-11-29: السكر 1 كجم مش موجود عند ألتو — التلاتة دول يظهروا كطلب مسبق «هنوفرها لك») */
-var SHOW_ALWAYS = { 559: true, 1530: true, 1532: true };
+var SHOW_ALWAYS = { 559: true, 1530: true, 1532: true, 533: true, 534: true, 1528: true, 1529: true };
 function isShownProduct(p){
   if (!SHOW_ALTO_ONLY) return true;
   if (SHOW_ALWAYS[p.id]) return true;
