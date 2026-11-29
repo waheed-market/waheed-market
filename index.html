@@ -549,10 +549,12 @@ var SHOW_ALTO_ONLY = true;
 var SHOW_ALL_CATEGORIES = { "القهوة والشاي": true };
 /* منتجات أساسية تظهر دايماً للعميل حتى لو من جرين/هداية (قرار صاحب المحل 2026-11-29: السكر 1 كجم مش موجود عند ألتو — التلاتة دول يظهروا كطلب مسبق «هنوفرها لك») */
 var SHOW_ALWAYS = { 559: true, 1530: true, 1532: true, 533: true, 534: true, 1528: true, 1529: true };
+var SHOW_GREEN = true; /* قرار صاحب المحل 2026-11-29: منتجات جرين ماركت تظهر للعميل — كلها «غير متوفر» فتظهر كطلب مسبق «هنوفرها لك» */
 function isShownProduct(p){
   if (!SHOW_ALTO_ONLY) return true;
   if (SHOW_ALWAYS[p.id]) return true;
   if (SHOW_ALL_CATEGORIES[p.category]) return true;
+  if (SHOW_GREEN && p.id >= 325 && p.id <= 841) return true;
   return !(p.id >= 220 && p.id <= 1864);
 }
 function shownProducts(){
