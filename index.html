@@ -1517,7 +1517,7 @@ function renderAdminSettings(body){
     + '<div class="field"><label>رقم فودافون كاش</label><input id="sfVoda" type="tel" value="'+esc(s.vodafone_cash_number||"")+'" dir="ltr" style="text-align:right"></div>'
     + '<div class="field" style="margin-bottom:0"><label>رقم إنستا باي</label><input id="sfInsta" type="tel" value="'+esc(s.instapay_number||"")+'" dir="ltr" style="text-align:right"></div>'
     + '</div><button type="submit" class="big-btn btn-brand" id="sfSave">💾 حفظ الإعدادات</button></form>'
-    + '<h2 class="sec-title" style="margin-top:1.6rem">🔔 إشعارات الطلبات</h2><div class="adm-card"><div style="font-weight:700;margin-bottom:.5rem">يجيلك إشعار على تليفونك مع كل طلب جديد</div><div id="pushStatus" style="font-size:.9rem;color:var(--muted);margin-bottom:.6rem">جاري الفحص…</div><button type="button" class="big-btn btn-brand" id="pushEnableBtn">🔔 فعّل الإشعارات</button></div>'
+    + '<h2 class="sec-title" style="margin-top:1.6rem">🔔 إشعارات الطلبات</h2><div class="adm-card"><div style="font-weight:700;margin-bottom:.5rem">يجيلك إشعار على تليفونك مع كل طلب جديد</div><div id="pushStatus" style="font-size:.9rem;color:var(--muted);margin-bottom:.6rem">جاري الفحص…</div><button type="button" class="big-btn btn-brand" id="pushEnableBtn">🔔 فعّل الإشعارات</button><div id="pushDiag" style="font-size:.85rem;color:var(--muted);margin-top:.7rem;white-space:pre-wrap">فحص…</div></div>'
     + '<h2 class="sec-title" style="margin-top:1.6rem">🧑‍💼 الأدمن المساعدين</h2><div id="asstBox"><div class="loader"><div class="spinner"></div>بيحمّل بيانات المساعدين…</div></div>';
   body.innerHTML = html;
   (function(){
@@ -1537,9 +1537,38 @@ function renderAdminSettings(body){
         var p = osInstance.Notifications.requestPermission();
         if (p && p.then) p.then(function(){ try { osInstance.User.addTag("role", "owner"); } catch (e) {} });
       } catch (e) {}
-      setTimeout(function(){ btn.disabled = false; btn.textContent = "🔔 فعّل الإشعارات"; refreshPush(); }, 2500);
+      setTimeout(function(){ btn.disabled = false; btn.textContent = "🔔 فعّل الإشعارات"; refreshPush(); refreshDiag(); }, 2500);
     });
     refreshPush();
+    function st2(lines){ var d = $("pushDiag"); if (d) d.textContent = lines.join('\n'); }
+    function refreshDiag(){
+      var lines = [];
+      try { lines.push('OneSignal جاهز: ' + (osReady ? 'نعم ✅' : 'لا ❌')); } catch (e) { lines.push('OneSignal جاهز: ؟'); }
+      try { lines.push('إذن المتصفح: ' + Notification.permission); } catch (e) { lines.push('إذن المتصفح: ؟'); }
+      try {
+        if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+          navigator.serviceWorker.getRegistration().then(function(reg){
+            lines.push('Service Worker: ' + (reg ? 'مسجّل ✅' : 'مش مسجّل ❌'));
+            st2(lines);
+          }).catch(function(){ lines.push('Service Worker: ؟'); st2(lines); });
+        } else { lines.push('Service Worker: غير مدعوم'); }
+      } catch (e) { lines.push('Service Worker: ؟'); }
+      try {
+        var sub = (osInstance && osInstance.User) ? osInstance.User.PushSubscription : null;
+        lines.push('مشترك في الإشعارات: ' + (sub && sub.optedIn ? 'نعم ✅' : 'لا ❌'));
+        lines.push('معرّف الاشتراك موجود: ' + (sub && sub.id ? 'نعم ✅' : 'لا ❌'));
+      } catch (e) { lines.push('مشترك: ؟'); }
+      try {
+        if (osInstance && osInstance.User && osInstance.User.getTags) {
+          osInstance.User.getTags().then(function(tags){
+            lines.push('التاج role=owner: ' + (tags && tags.role === 'owner' ? 'موجود ✅' : 'مش موجود ❌'));
+            st2(lines);
+          }).catch(function(){ lines.push('التاج: ؟'); st2(lines); });
+        }
+      } catch (e) { lines.push('التاج: ؟'); }
+      st2(lines);
+    }
+    refreshDiag();
   })();
   $("setForm").addEventListener("submit", function(ev){
     ev.preventDefault();
