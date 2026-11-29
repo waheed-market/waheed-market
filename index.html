@@ -248,6 +248,54 @@
   .switch-row b{font-size:.95rem}
   footer{max-width:1060px;margin:0 auto;padding:0 1rem 2rem;text-align:center;color:var(--muted);font-size:.82rem;font-weight:600}
 </style>
+<!-- OneSignal web push — إشعار الطلبات لصاحب المحل (2026-11-29). الـ App ID بيتعبى من لوحة OneSignal بعد إنشاء التطبيق؛ طول ما هو placeholder الكود مش بيعمل حاجة والمتجر بيشتغل عادي. -->
+<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+<script>
+var ONESIGNAL_APP_ID = "__ONESIGNAL_APP_ID__";
+window.OneSignalDeferred = window.OneSignalDeferred || [];
+var osReady = false, osInstance = null, osSetupDone = false;
+OneSignalDeferred.push(async function(OneSignal) {
+  try {
+    if (!ONESIGNAL_APP_ID || ONESIGNAL_APP_ID.indexOf("__") === 0) return;
+    await OneSignal.init({ appId: ONESIGNAL_APP_ID });
+    osReady = true; osInstance = OneSignal;
+    if (window.setupOwnerPush) window.setupOwnerPush();
+  } catch (e) { /* الإشعارات مش متاحة في المتصفح ده — المتجر يكمل عادي */ }
+});
+/* بتتنده بعد الدخول (saveSession) ومرة بعد تهيئة OneSignal — صاحب المحل بس */
+window.setupOwnerPush = function() {
+  try {
+    if (!osReady || !osInstance) return;
+    if (typeof isOwner !== "function" || !isOwner()) return;
+    if (osSetupDone) return;
+    osSetupDone = true;
+    try { osInstance.User.addTag("role", "owner"); } catch (e2) {}
+    if (localStorage.getItem("wm_push_asked")) return;
+    var sub = osInstance.User.PushSubscription;
+    if (sub && sub.optedIn) { localStorage.setItem("wm_push_asked", "1"); return; }
+    showOwnerPushBanner(osInstance);
+  } catch (e) {}
+};
+function showOwnerPushBanner(OneSignal) {
+  if (document.getElementById("ownerPushBanner")) return;
+  var b = document.createElement("div");
+  b.id = "ownerPushBanner";
+  b.setAttribute("style", "position:fixed;left:1rem;right:1rem;bottom:1rem;z-index:9999;background:var(--surface,#fff);color:var(--text,#111);border:2px solid var(--brand,#c00);border-radius:14px;padding:.9rem 1rem;box-shadow:0 8px 30px rgba(0,0,0,.25);font-weight:800;text-align:center");
+  b.innerHTML = '<div style="font-size:1rem;margin-bottom:.6rem">🔔 عايز يجيلك إشعار على تليفونك لما ييجي طلب جديد؟</div>'
+    + '<button type="button" id="ownerPushYes" style="border:none;border-radius:10px;padding:.6rem 1.1rem;font-weight:900;cursor:pointer;background:var(--brand,#c00);color:#fff;margin-left:.4rem">أيوه، فعّل الإشعارات</button>'
+    + '<button type="button" id="ownerPushNo" style="border:1.5px solid var(--line,#ccc);border-radius:10px;padding:.6rem 1.1rem;font-weight:900;cursor:pointer;background:transparent;color:inherit">لأ، مش دلوقتي</button>';
+  document.body.appendChild(b);
+  document.getElementById("ownerPushYes").addEventListener("click", function() {
+    localStorage.setItem("wm_push_asked", "1");
+    b.remove();
+    try { OneSignal.Notifications.requestPermission(); } catch (e) {}
+  });
+  document.getElementById("ownerPushNo").addEventListener("click", function() {
+    localStorage.setItem("wm_push_asked", "1");
+    b.remove();
+  });
+}
+</script>
 </head>
 <body>
 
@@ -865,6 +913,7 @@ function saveSession(j){
   state.token = j.token; state.role = j.role; state.username = j.username;
   localStorage.setItem("wm_token", j.token); localStorage.setItem("wm_role", j.role); localStorage.setItem("wm_username", j.username);
   updateAuthUI();
+  if (window.setupOwnerPush) window.setupOwnerPush();
 }
 function logout(silent){
   var wasAdmin = state.view === "admin";
