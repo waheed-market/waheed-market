@@ -277,9 +277,10 @@ window.setupOwnerPush = function() {
     if (osSetupDone) return;
     osSetupDone = true;
     try { osInstance.User.addTag("role", "owner"); } catch (e2) {}
-    if (localStorage.getItem("wm_push_asked")) return;
     var sub = osInstance.User.PushSubscription;
     if (sub && sub.optedIn) { localStorage.setItem("wm_push_asked", "1"); return; }
+    /* مش مشترك: البانر يظهر دايماً لحد ما يشترك فعلاً — حتى لو اتعرض قبل كده
+       (قبل كده كان بيتسجل إنه اتعرض فمبقاش يظهر تاني حتى لو الاشتراك ماكملش). */
     showOwnerPushBanner(osInstance);
   } catch (e) {}
 };
@@ -294,8 +295,18 @@ function showOwnerPushBanner(OneSignal) {
   document.body.appendChild(b);
   document.getElementById("ownerPushYes").addEventListener("click", function() {
     localStorage.setItem("wm_push_asked", "1");
-    b.remove();
-    try { OneSignal.Notifications.requestPermission(); } catch (e) {}
+    var btn = document.getElementById("ownerPushYes");
+    if (btn) { btn.disabled = true; btn.textContent = "جاري التفعيل…"; }
+    try {
+      var p = OneSignal.Notifications.requestPermission();
+      if (p && p.then) p.then(function(){ try { OneSignal.User.addTag("role", "owner"); } catch (e) {} });
+    } catch (e) {}
+    setTimeout(function() {
+      var ok = false;
+      try { ok = !!(OneSignal.User.PushSubscription && OneSignal.User.PushSubscription.optedIn); } catch (e) {}
+      if (ok) { b.innerHTML = '<div style="font-size:1rem">✅ الإشعارات اتفعّلت — هيوصلك إشعار مع كل طلب جديد</div>'; setTimeout(function(){ b.remove(); }, 3000); }
+      else { b.innerHTML = '<div style="font-size:1rem;margin-bottom:.6rem">⚠️ الإشعار لسه متفعلش — افتح إعدادات المتصفح للموقع وخلّي الإشعارات «سماح»، وبعدين حاول تاني.</div><button type="button" id="ownerPushRetry" style="border:none;border-radius:10px;padding:.6rem 1.1rem;font-weight:900;cursor:pointer;background:var(--brand,#c00);color:#fff">حاول تاني</button>'; document.getElementById("ownerPushRetry").addEventListener("click", function(){ b.remove(); showOwnerPushBanner(OneSignal); }); }
+    }, 2500);
   });
   document.getElementById("ownerPushNo").addEventListener("click", function() {
     localStorage.setItem("wm_push_asked", "1");
@@ -1506,8 +1517,30 @@ function renderAdminSettings(body){
     + '<div class="field"><label>رقم فودافون كاش</label><input id="sfVoda" type="tel" value="'+esc(s.vodafone_cash_number||"")+'" dir="ltr" style="text-align:right"></div>'
     + '<div class="field" style="margin-bottom:0"><label>رقم إنستا باي</label><input id="sfInsta" type="tel" value="'+esc(s.instapay_number||"")+'" dir="ltr" style="text-align:right"></div>'
     + '</div><button type="submit" class="big-btn btn-brand" id="sfSave">💾 حفظ الإعدادات</button></form>'
+    + '<h2 class="sec-title" style="margin-top:1.6rem">🔔 إشعارات الطلبات</h2><div class="adm-card"><div style="font-weight:700;margin-bottom:.5rem">يجيلك إشعار على تليفونك مع كل طلب جديد</div><div id="pushStatus" style="font-size:.9rem;color:var(--muted);margin-bottom:.6rem">جاري الفحص…</div><button type="button" class="big-btn btn-brand" id="pushEnableBtn">🔔 فعّل الإشعارات</button></div>'
     + '<h2 class="sec-title" style="margin-top:1.6rem">🧑‍💼 الأدمن المساعدين</h2><div id="asstBox"><div class="loader"><div class="spinner"></div>بيحمّل بيانات المساعدين…</div></div>';
   body.innerHTML = html;
+  (function(){
+    var st = $("pushStatus"), btn = $("pushEnableBtn");
+    if (!st || !btn) return;
+    function refreshPush(){
+      try {
+        if (!osReady || !osInstance) { st.textContent = "الإشعارات مش متاحة في المتصفح ده."; btn.disabled = true; return; }
+        var sub = osInstance.User.PushSubscription;
+        if (sub && sub.optedIn) { st.textContent = "✅ الإشعارات مفعّلة على التليفون ده — هيوصلك إشعار مع كل طلب جديد."; btn.textContent = "✅ الإشعارات مفعّلة"; btn.disabled = true; }
+        else { st.textContent = "⚠️ الإشعارات مش مفعّلة على التليفون ده — دوس الزر واسمح من المتصفح."; btn.disabled = false; }
+      } catch (e) { st.textContent = "تعذّر فحص حالة الإشعارات."; }
+    }
+    btn.addEventListener("click", function(){
+      btn.disabled = true; btn.textContent = "جاري التفعيل…";
+      try {
+        var p = osInstance.Notifications.requestPermission();
+        if (p && p.then) p.then(function(){ try { osInstance.User.addTag("role", "owner"); } catch (e) {} });
+      } catch (e) {}
+      setTimeout(function(){ btn.disabled = false; btn.textContent = "🔔 فعّل الإشعارات"; refreshPush(); }, 2500);
+    });
+    refreshPush();
+  })();
   $("setForm").addEventListener("submit", function(ev){
     ev.preventDefault();
     var btn = $("sfSave"); btn.disabled = true; btn.textContent = "بيتحفظ… ⏳";
