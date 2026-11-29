@@ -377,7 +377,34 @@ function showOwnerPushBanner(OneSignal) {
 
 <main id="adminView" class="hidden"></main>
 
-<footer id="pageFooter">وحيد ماركت — اطلب أونلاين وطلبك يوصلك لحد الباب 🏠<br>📍 التوصيل داخل مدينة طنطا فقط</footer>
+<footer id="pageFooter">
+  <div id="installAppBox" style="max-width:560px;margin:0 auto 1rem;background:var(--surface,#fff);border:2px solid #14532A;border-radius:14px;padding:1rem">
+    <div style="font-size:1.05rem;font-weight:900;margin-bottom:.3rem">📱 حمّل تطبيق وحيد ماركت على تليفونك</div>
+    <div style="font-size:.9rem;color:var(--muted);margin-bottom:.7rem">افتح المتجر من أيقونة على شاشتك من غير متصفح</div>
+    <button id="installAppBtn" type="button" class="big-btn btn-brand">⬇️ تثبيت التطبيق</button>
+    <div id="installAppHint" style="display:none;font-size:.85rem;color:var(--muted);margin-top:.6rem">من قائمة المتصفح ⋮ اختار «Install app» أو «Add to Home screen» — ولو بتفتح من آيفون: من سفاري ← مشاركة ← «Add to Home Screen».</div>
+  </div>
+  وحيد ماركت — اطلب أونلاين وطلبك يوصلك لحد الباب 🏠<br>📍 التوصيل داخل مدينة طنطا فقط</footer>
+<script>
+/* زر تثبيت التطبيق في آخر الصفحة */
+var deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferredInstallPrompt = e; });
+window.addEventListener('appinstalled', function(){ var box = document.getElementById('installAppBox'); if (box) box.style.display = 'none'; });
+(function(){
+  var box = document.getElementById('installAppBox');
+  var btn = document.getElementById('installAppBtn');
+  var hint = document.getElementById('installAppHint');
+  if (!box || !btn) return;
+  try { if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) { box.style.display = 'none'; return; } } catch (e) {}
+  btn.addEventListener('click', function(){
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      try { deferredInstallPrompt.userChoice.then(function(choice){ if (choice && choice.outcome === 'accepted') box.style.display = 'none'; }); } catch (e) {}
+      deferredInstallPrompt = null;
+    } else if (hint) { hint.style.display = 'block'; }
+  });
+})();
+</script>
 
 <button id="cartBar" class="cart-bar hidden" type="button">
   <span>🛒 السلة فيها <b id="cartBarCount">0</b> منتج</span>
