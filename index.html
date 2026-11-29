@@ -277,6 +277,11 @@ window.setupOwnerPush = function() {
     if (osSetupDone) return;
     osSetupDone = true;
     try { osInstance.User.addTag("role", "owner"); } catch (e2) {}
+    /* إعادة التاج كل مرة يتغير فيها الاشتراك (مثلاً بعد إعادة تثبيت التطبيق) */
+    try {
+      var ps0 = osInstance.User.PushSubscription;
+      if (ps0 && ps0.addEventListener) ps0.addEventListener('change', function(){ try { osInstance.User.addTag("role", "owner"); } catch (e3) {} });
+    } catch (e2b) {}
     var sub = osInstance.User.PushSubscription;
     if (sub && sub.optedIn) { localStorage.setItem("wm_push_asked", "1"); return; }
     /* مش مشترك: البانر يظهر دايماً لحد ما يشترك فعلاً — حتى لو اتعرض قبل كده
