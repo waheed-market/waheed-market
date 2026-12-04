@@ -348,7 +348,7 @@ function showOwnerPushBanner(OneSignal) {
 
   <div class="delivery-banner" role="note" aria-label="معلومات التوصيل">
     <div class="db-main">📍 التوصيل داخل مدينة طنطا فقط</div>
-    <div class="db-hours" id="hoursLine">🕐 مواعيد العمل: من 12 ظهرًا حتى 7 مساءً</div>
+    <div class="db-hours" id="hoursLine">🕐 مواعيد التوصيل: من 12 ظهرًا حتى 7 مساءً — تقدر تطلب في أي وقت، وطلبك هيوصلك في مواعيد التوصيل</div>
     <div class="db-sub">محتاج صنف مش موجود في المتجر؟ اكتبه في <b>الملاحظات</b> وانت بتكمّل طلبك، وهنوفّرهولك ويوصلك مع توصيل الطلب بإذن الله 🛵</div>
   </div>
 
@@ -554,10 +554,10 @@ var SHOW_ALL_CATEGORIES = { "القهوة والشاي": true };
 /* منتجات أساسية تظهر دايماً للعميل حتى لو من جرين/هداية (قرار صاحب المحل: السكر والسمنة والبيض والزبدة والزيت وغيرها من النواقص تظهر بأسعار متجرها كطلب مسبق «هنوفرها لك») */
 var SHOW_ALWAYS = { 559: true, 1530: true, 1532: true, 533: true, 534: true, 1528: true, 1529: true, 1226: true, 1227: true, 1228: true, 1229: true, 1230: true, 1231: true, 1232: true, 1318: true, 1760: true, 1516: true, 1517: true, 1518: true, 1519: true, 1520: true, 1235: true, 1770: true, 1513: true, 1863: true };
 var SHOW_GREEN = true; /* قرار صاحب المحل 2026-11-29: منتجات جرين ماركت تظهر للعميل — كلها «غير متوفر» فتظهر كطلب مسبق «هنوفرها لك» */
-/* مواعيد العمل على تطبيق التوصيل — موقتًا (قرار صاحب المحل 2026-12-01): من 12 ظهرًا حتى 7 مساءً. عشان تغيّر المواعيد غيّر الأرقام هنا بس (الساعة بنظام 24 ساعة). */
+/* مواعيد التوصيل على التطبيق — موقتًا (قرار صاحب المحل 2026-12-01): من 12 ظهرًا حتى 7 مساءً. الطلب مفتوح 24 ساعة (قرار 2026-12-04): العميل يقدر يطلب في أي وقت، والطلب اللي يتعمل برّه مواعيد التوصيل يوصله في مواعيد التوصيل — ممكن تاني يوم. عشان تغيّر المواعيد غيّر الأرقام هنا بس (الساعة بنظام 24 ساعة). */
 var WORK_HOURS = { open: 12, close: 19 };
 function isOpenNow(){ var h = new Date().getHours(); return h >= WORK_HOURS.open && h < WORK_HOURS.close; }
-function updateHoursLine(){ var el = $("hoursLine"); if (!el) return; el.textContent = "🕐 مواعيد العمل: من 12 ظهرًا حتى 7 مساءً" + (isOpenNow() ? " • مفتوح الآن ✅" : " • مغلق حاليًا 🔒 — نفتح الساعة 12 ظهرًا"); el.classList.toggle("closed", !isOpenNow()); }
+function updateHoursLine(){ var el = $("hoursLine"); if (!el) return; el.textContent = "🕐 مواعيد التوصيل: من 12 ظهرًا حتى 7 مساءً — تقدر تطلب في أي وقت، وطلبك هيوصلك في مواعيد التوصيل" + (isOpenNow() ? " • التوصيل شغال دلوقتي ✅" : " • لو طلبت دلوقتي هيوصلك تاني يوم في مواعيد التوصيل 📦"); el.classList.toggle("closed", !isOpenNow()); }
 updateHoursLine(); setInterval(updateHoursLine, 60000);
 function isShownProduct(p){
   if (!SHOW_ALTO_ONLY) return true;
@@ -850,13 +850,12 @@ function openCart(){
   renderCartItems(); renderPayOpts(); renderCartTotals();
   $("placeOrderBtn").addEventListener("click", placeOrder);
   $("waOrderBtn").addEventListener("click", orderViaWhatsApp);
-  if (!isOpenNow()) {
-    var closedNote = document.createElement("div");
-    closedNote.className = "free-progress";
-    closedNote.textContent = "🔒 المتجر مغلق حاليًا — مواعيد العمل من 12 ظهرًا حتى 7 مساءً، وهنستقبل طلبك أول ما نفتح 🙏";
-    $("placeOrderBtn").parentNode.insertBefore(closedNote, $("placeOrderBtn"));
-    $("placeOrderBtn").disabled = true; $("waOrderBtn").disabled = true;
-  }
+  var delivNote = document.createElement("div");
+  delivNote.className = "free-progress";
+  delivNote.textContent = isOpenNow()
+    ? "🚴 التوصيل شغال دلوقتي — مواعيد التوصيل من 12 ظهرًا حتى 7 مساءً"
+    : "📦 مواعيد التوصيل من 12 ظهرًا حتى 7 مساءً — تقدر تطلب دلوقتي عادي وطلبك هيوصلك تاني يوم في مواعيد التوصيل";
+  $("placeOrderBtn").parentNode.insertBefore(delivNote, $("placeOrderBtn"));
 }
 function renderCartItems(){
   var box = $("cartItems"); if (!box) return;
@@ -913,7 +912,6 @@ function checkoutData(){
     items: cartEntries().map(function(e){ return { id: e.p.id, qty: e.qty }; }) };
 }
 function placeOrder(){
-  if (!isOpenNow()) { toast("🔒 المتجر مغلق حاليًا — مواعيد العمل من 12 ظهرًا حتى 7 مساءً 🙏"); return; }
   var data = checkoutData(); if (!data) return;
   var hasVar = hasVarPrice();
   var hasPre = hasPreorder();
@@ -923,6 +921,7 @@ function placeOrder(){
     openModal(sheetHead("تم استلام طلبك ✅") +
       '<div class="confirm-box"><div class="ok-ico">🎉</div>' +
       '<p style="font-weight:800">شكراً يا '+esc(data.customer_name)+'! طلبك وصلنا وهنجهّزه على طول.</p>' +
+      (!isOpenNow() ? '<p class="hint">📦 طلبك اتعمل برّه مواعيد التوصيل — هيوصلك في مواعيد التوصيل (من 12 ظهرًا حتى 7 مساءً)، ممكن تاني يوم 🙏</p>' : '') +
       '<p>رقم الطلب<br><span class="ord-num">#'+esc(j.order_id)+'</span></p>' +
       '<p style="font-weight:800">الإجمالي: '+money(j.total)+' <span class="hint">(شامل التوصيل '+ (Number(j.delivery) === 0 ? "المجاني" : money(j.delivery)) +')</span></p>' +
       (hasVar ? '<p class="hint">💲 في أصناف سعرها متغير يومياً — هنأكد سعرها معاك قبل التوصيل 📞</p>' : '') +
@@ -935,7 +934,6 @@ function placeOrder(){
   });
 }
 function orderViaWhatsApp(){
-  if (!isOpenNow()) { toast("🔒 المتجر مغلق حاليًا — مواعيد العمل من 12 ظهرًا حتى 7 مساءً 🙏"); return; }
   var data = checkoutData(); if (!data) return;
   if (state.waSending) return;
   state.waSending = true;
@@ -967,6 +965,7 @@ function orderViaWhatsApp(){
     pushGrouped(preEntries, true);
     lines.push("السعر النهائي للأصناف دي هيتأكد معاك قبل التوصيل 📞");
   }
+  if (!isOpenNow()) lines.push("⏰ الطلب اتعمل برّه مواعيد التوصيل — التوصيل في مواعيد التوصيل (من 12 ظهرًا حتى 7 مساءً)، ممكن تاني يوم.");
   lines.push("—————————");
   lines.push("المجموع: " + money(sub));
   if (hasVarPrice()) lines.push("💲 ملحوظة: في أصناف سعرها متغير يومياً (خضار وفاكهة) — السعر النهائي يتحدد عند تأكيد الطلب.");
