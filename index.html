@@ -357,7 +357,7 @@ function showOwnerPushBanner(OneSignal) {
 
     <section id="homeSections" class="hidden">
       <div id="offersWrap" class="hidden">
-        <h2 class="sec-title offers-title">🔥 عروض النهاردة</h2>
+        <h2 class="sec-title offers-title">🔥 عروض الأسبوع</h2>
         <div class="prod-grid" id="offersGrid"></div>
       </div>
       <h2 class="sec-title">🛒 اتسوّق حسب القسم</h2>
@@ -393,7 +393,15 @@ function showOwnerPushBanner(OneSignal) {
     <button id="installAppBtn" type="button" class="big-btn btn-brand">⬇️ تثبيت التطبيق</button>
     <div id="installAppHint" style="display:none;font-size:.85rem;color:var(--muted);margin-top:.6rem">من قائمة المتصفح ⋮ اختار «Install app» أو «Add to Home screen» — ولو بتفتح من آيفون: من سفاري ← مشاركة ← «Add to Home Screen».</div>
   </div>
-  وحيد ماركت — اطلب أونلاين وطلبك يوصلك لحد الباب 🏠<br>📍 التوصيل داخل مدينة طنطا فقط</footer>
+  وحيد ماركت — اطلب أونلاين وطلبك يوصلك لحد الباب 🏠<br>📍 التوصيل داخل مدينة طنطا فقط
+  <div id="feedbackBox" style="max-width:560px;margin:1rem auto 0;background:var(--surface,#fff);border:2px solid #14532A;border-radius:14px;padding:1rem">
+    <div style="font-size:1.05rem;font-weight:900;margin-bottom:.3rem">💬 رأيك يهمنا</div>
+    <div style="font-size:.9rem;color:var(--muted);margin-bottom:.7rem">عندك اقتراح يطوّر المتجر؟ أو شكوى من طلب أو منتج؟ ابعتهالنا وهنرد عليك على واتساب</div>
+    <div style="display:flex;gap:.6rem">
+      <button id="suggestBtn" type="button" class="big-btn btn-brand" style="flex:1">💡 عندك اقتراح؟</button>
+      <button id="complainBtn" type="button" class="big-btn btn-wa" style="flex:1">📣 عندك شكوى؟</button>
+    </div>
+  </div></footer>
 <script>
 /* زر تثبيت التطبيق في آخر الصفحة */
 var deferredInstallPrompt = null;
@@ -573,6 +581,23 @@ function shownCount(cat){
   return shownProducts().filter(function(p){ return p.category === cat; }).length;
 }
 
+/* 🔥 عروض الأسبوع (قرار صاحب المحل 2026-12-06): الأسعار القديمة هنا فقط — السعر الحالي بييجي من الكتالوج.
+   المصدر: التنزيلات الفعلية في مراجعات الأسعار اليومية 2026-12-04 و2026-12-05 و2026-12-06.
+   لتحديث عروض الأسبوع الجاي: بدّل الـ ids والأسعار القديمة هنا بس — من غير أي تعديل في الشيت. */
+var WEEKLY_OFFERS = {
+  1960: 50, 1962: 49, 1976: 69, 1977: 50, 2108: 25, 2134: 23, 2245: 46,
+  2300: 10, 2482: 18, 2489: 20, 2696: 40, 2837: 14, 3227: 74, 3059: 20.7, 1981: 20
+};
+/* السعر القديم المعروض للمنتج: سعر الشيت (لو المدير حط عرض) وإلا سعر عروض الأسبوع — بشرط يكون أعلى من السعر الحالي */
+function offerOldPrice(p){
+  var o = (p.old_price && Number(p.old_price) > Number(p.price)) ? Number(p.old_price) : null;
+  if (o != null) return o;
+  var w = WEEKLY_OFFERS[p.id];
+  return (w && Number(w) > Number(p.price)) ? Number(w) : null;
+}
+function isOffer(p){ return offerOldPrice(p) != null; }
+function bySaving(a,b){ return (offerOldPrice(b)-Number(b.price)) - (offerOldPrice(a)-Number(a.price)); }
+
 /* ================== واجهة العميل ================== */
 function renderHome(){
   if (!state.catalog) return;
@@ -590,7 +615,7 @@ function renderHome(){
   $("catGrid").innerHTML = html;
   var cards = $("catGrid").querySelectorAll("[data-cat]");
   for (var i=0;i<cards.length;i++) cards[i].addEventListener("click", function(){ openCategory(this.getAttribute("data-cat")); });
-  var offers = shownProducts().filter(function(p){ return p.old_price && Number(p.old_price) > Number(p.price); });
+  var offers = shownProducts().filter(isOffer).sort(bySaving);
   if (offers.length) {
     $("offersWrap").classList.remove("hidden");
     $("offersGrid").innerHTML = offers.map(productCard).join("");
@@ -602,8 +627,9 @@ function productCard(p){
   var media = p.image_url
     ? '<img src="'+esc(p.image_url)+'" alt="'+esc(p.name)+'" loading="lazy" onerror="this.parentNode.innerHTML=\'<span class=&quot;p-emoji&quot;>'+esc(p.emoji||"🛒")+'</span>\'">'
     : '<span class="p-emoji">'+esc(p.emoji||"🛒")+'</span>';
-  var offer = (!varPrice(p) && p.old_price && Number(p.old_price) > Number(p.price))
-    ? '<span class="offer-badge">وفّر '+money(Number(p.old_price)-Number(p.price))+'</span>' : "";
+  var op = offerOldPrice(p);
+  var offer = (!varPrice(p) && op != null)
+    ? '<span class="offer-badge">وفّر '+money(op-Number(p.price))+'</span>' : "";
   var unav = !p.available ? '<span class="unavail-badge">غير متوفر — اطلبها وهنوفرها لك</span>' : "";
   var ctrl;
   if (inCart > 0) ctrl = '<div class="qty-ctrl"><button type="button" data-dec="'+p.id+'" aria-label="تقليل">−</button><span class="q">'+inCart+'</span><button type="button" data-inc="'+p.id+'" aria-label="زيادة">+</button></div>';
@@ -613,7 +639,7 @@ function productCard(p){
     + '<div class="prod-name">'+esc(p.name)+'</div>'
     + (p.unit ? '<div class="prod-unit">'+esc(p.unit)+'</div>' : "")
     + '<div class="prod-price">' + (varPrice(p) ? '<span class="price-now">السعر متغير يومياً 💲</span>' : '<span class="price-now">'+money(p.price)+'</span>')
-    + ((!varPrice(p) && p.old_price && Number(p.old_price) > Number(p.price)) ? '<span class="price-old">'+money(p.old_price)+'</span>' : "")
+    + ((!varPrice(p) && op != null) ? '<span class="price-old">'+money(op)+'</span>' : "")
     + '</div>' + (varPrice(p) ? '<div class="hint">يُحدد السعر عند تأكيد الطلب 📞</div>' : "") + (!p.available ? '<div class="hint">السعر يُؤكد معاك قبل التوصيل 📞</div>' : "") + '<div class="add-row">'+ctrl+'</div></div></article>';
 }
 function bindProductCards(root){
@@ -735,8 +761,8 @@ function renderList(){
     title = state.currentCategory;
     items = shownProducts().filter(function(p){ return p.category === state.currentCategory; });
   } else if (state.view === "offers") {
-    title = "🔥 العروض";
-    items = shownProducts().filter(function(p){ return p.old_price && Number(p.old_price) > Number(p.price); });
+    title = "🔥 عروض الأسبوع";
+    items = shownProducts().filter(isOffer).sort(bySaving);
   } else if (state.view === "search") {
     title = "نتائج البحث: " + state.searchQuery;
     var q = state.searchQuery.trim();
@@ -988,6 +1014,38 @@ function orderViaWhatsApp(){
   var waTimer = setTimeout(function(){ openWa(null); }, 6000);
   try { api("placeOrder", Object.assign({}, data, { source: "whatsapp" })).then(function(j){ clearTimeout(waTimer); openWa(j && j.order_id); }).catch(function(){ clearTimeout(waTimer); openWa(null); }); } catch (e) { clearTimeout(waTimer); openWa(null); }
 }
+/* ================== اقتراحات وشكاوى (واتساب فقط — من غير حفظ في الشيت) ================== */
+function openFeedback(kind){
+  var isSug = kind === "suggestion";
+  openModal(sheetHead(isSug ? "💡 عندك اقتراح؟" : "📣 عندك شكوى؟") +
+    '<p class="hint" style="margin-bottom:.8rem">' + (isSug ? "اقتراحك بيساعدنا نطوّر المتجر — اكتبه وهنوصله على واتساب." : "لو فيه مشكلة في طلب أو منتج، اكتبها هنا وهنرد عليك ونحلها على واتساب.") + '</p>' +
+    '<div class="field"><label for="fbName">الاسم (اختياري)</label><input id="fbName" type="text" placeholder="اسمك الكريم" autocomplete="name"></div>' +
+    '<div class="field"><label for="fbPhone">التليفون (اختياري)</label><input id="fbPhone" type="tel" placeholder="01xxxxxxxxx" autocomplete="tel" dir="ltr" style="text-align:right"></div>' +
+    '<div class="field"><label for="fbMsg">الرسالة *</label><textarea id="fbMsg" placeholder="' + (isSug ? "اقتراحك…" : "اكتب الشكوى بالتفصيل…") + '"></textarea></div>' +
+    '<button type="button" class="big-btn btn-wa" id="fbSendBtn">💬 ابعت على واتساب</button>' +
+    '<p class="hint" style="text-align:center;margin-top:.6rem">هتتفتح واتساب برسالة جاهزة — دوس إرسال وخلاص ✅</p>');
+  $("fbSendBtn").addEventListener("click", function(){ sendFeedback(isSug ? "suggestion" : "complaint"); });
+}
+function sendFeedback(kind){
+  var msg = ($("fbMsg").value || "").trim();
+  if (!msg) { toast("من فضلك اكتب الرسالة الأول 🙏"); return; }
+  var name = ($("fbName").value || "").trim(), phone = ($("fbPhone").value || "").trim();
+  var s = state.settings || {};
+  var wa = String(s.whatsapp || "").replace(/[^0-9]/g, "");
+  if (!wa) { toast("رقم الواتساب مش متسجل، كلّم المحل مباشرة"); return; }
+  if (wa.charAt(0) === "0") wa = "2" + wa;
+  else if (wa.indexOf("20") !== 0) wa = "20" + wa;
+  var lines = [kind === "suggestion" ? "💡 اقتراح من عميل وحيد ماركت" : "📣 شكوى من عميل وحيد ماركت", "—————————"];
+  if (name) lines.push("👤 الاسم: " + name);
+  if (phone) lines.push("📞 التليفون: " + phone);
+  lines.push("📝 الرسالة:");
+  lines.push(msg);
+  closeModal();
+  window.open("https://wa.me/" + wa + "?text=" + encodeURIComponent(lines.join("\n")), "_blank");
+  toast("اتفتحت واتساب — دوس إرسال عشان توصلنا ✅");
+}
+$("suggestBtn").addEventListener("click", function(){ openFeedback("suggestion"); });
+$("complainBtn").addEventListener("click", function(){ openFeedback("complaint"); });
 $("cartBtn").addEventListener("click", openCart);
 $("cartBar").addEventListener("click", openCart);
 
