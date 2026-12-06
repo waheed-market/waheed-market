@@ -471,6 +471,7 @@ var state = {
   adminSubcat: null,      // القسم الفرعي المختار في المدير (null = الكل)
   adminSearch: "",
   orders: [], pending: [], assistants: [], assistantsLoaded: false,
+  feedback: [], newFeedbackCount: 0,
   newOrdersCount: 0
 };
 function $(id){ return document.getElementById(id); }
@@ -1014,35 +1015,87 @@ function orderViaWhatsApp(){
   var waTimer = setTimeout(function(){ openWa(null); }, 6000);
   try { api("placeOrder", Object.assign({}, data, { source: "whatsapp" })).then(function(j){ clearTimeout(waTimer); openWa(j && j.order_id); }).catch(function(){ clearTimeout(waTimer); openWa(null); }); } catch (e) { clearTimeout(waTimer); openWa(null); }
 }
-/* ================== اقتراحات وشكاوى (واتساب فقط — من غير حفظ في الشيت) ================== */
+/* ================== اقتراحات وشكاوى (ترقيم مسلسل من السيرفر + واتساب) ================== */
+var FEEDBACK_CATS = ["التطبيق", "التوصيل", "صنف ناقص في طلب", "أخرى"];
 function openFeedback(kind){
   var isSug = kind === "suggestion";
   openModal(sheetHead(isSug ? "💡 عندك اقتراح؟" : "📣 عندك شكوى؟") +
-    '<p class="hint" style="margin-bottom:.8rem">' + (isSug ? "اقتراحك بيساعدنا نطوّر المتجر — اكتبه وهنوصله على واتساب." : "لو فيه مشكلة في طلب أو منتج، اكتبها هنا وهنرد عليك ونحلها على واتساب.") + '</p>' +
+    '<p class="hint" style="margin-bottom:.8rem">' + (isSug ? "اقتراحك بيساعدنا نطوّر المتجر — اكتبه وهيتسجل برقم وهنرد عليك على واتساب." : "لو فيه مشكلة في طلب أو منتج، اكتبها هنا وهتتسجل برقم وهنرد عليك ونحلها على واتساب.") + '</p>' +
     '<div class="field"><label for="fbName">الاسم (اختياري)</label><input id="fbName" type="text" placeholder="اسمك الكريم" autocomplete="name"></div>' +
     '<div class="field"><label for="fbPhone">التليفون (اختياري)</label><input id="fbPhone" type="tel" placeholder="01xxxxxxxxx" autocomplete="tel" dir="ltr" style="text-align:right"></div>' +
+    (isSug ? "" :
+      '<div class="field"><label for="fbCat">نوع الشكوى *</label><select id="fbCat">' + FEEDBACK_CATS.map(function(c){ return '<option value="'+esc(c)+'">'+esc(c)+'</option>'; }).join("") + '</select></div>' +
+      '<div class="field"><label for="fbOrder">رقم الطلب <span id="fbOrderReq" class="hidden" style="color:var(--danger)">*</span> <span class="hint">(لو الشكوى عن طلب)</span></label><input id="fbOrder" type="tel" placeholder="مثال: 12" dir="ltr" style="text-align:right"></div>') +
     '<div class="field"><label for="fbMsg">الرسالة *</label><textarea id="fbMsg" placeholder="' + (isSug ? "اقتراحك…" : "اكتب الشكوى بالتفصيل…") + '"></textarea></div>' +
-    '<button type="button" class="big-btn btn-wa" id="fbSendBtn">💬 ابعت على واتساب</button>' +
-    '<p class="hint" style="text-align:center;margin-top:.6rem">هتتفتح واتساب برسالة جاهزة — دوس إرسال وخلاص ✅</p>');
+    '<button type="button" class="big-btn btn-wa" id="fbSendBtn">💬 ابعت</button>' +
+    '<p class="hint" style="text-align:center;margin-top:.6rem">هيتسجل برقم خاص بيه، وهتتفتح واتساب برسالة جاهزة — دوس إرسال وخلاص ✅</p>');
+  if (!isSug) {
+    $("fbCat").addEventListener("change", function(){
+      var req = this.value === "صنف ناقص في طلب";
+      $("fbOrderReq").classList.toggle("hidden", !req);
+    });
+  }
   $("fbSendBtn").addEventListener("click", function(){ sendFeedback(isSug ? "suggestion" : "complaint"); });
+}
+function feedbackWaNumber(){
+  var s = state.settings || {};
+  var wa = String(s.whatsapp || "").replace(/[^0-9]/g, "");
+  if (!wa) return "";
+  if (wa.charAt(0) === "0") wa = "2" + wa;
+  else if (wa.indexOf("20") !== 0) wa = "20" + wa;
+  return wa;
+}
+function openFeedbackWa(kind, fid, cat, ordId, name, phone, msg){
+  var wa = feedbackWaNumber();
+  if (!wa) { toast("رقم الواتساب مش متسجل، كلّم المحل مباشرة"); return false; }
+  var head = kind === "suggestion"
+    ? "💡 اقتراح" + (fid ? " رقم #" + fid : "") + " من عميل وحيد ماركت"
+    : "📣 شكوى" + (fid ? " رقم #" + fid : "") + (ordId ? " — بخصوص طلب #" + ordId : "") + " من عميل وحيد ماركت";
+  var lines = [head, "—————————"];
+  if (kind === "complaint" && cat) lines.push("📌 النوع: " + cat);
+  if (ordId) lines.push("🧾 رقم الطلب: #" + ordId);
+  if (name) lines.push("👤 الاسم: " + name);
+  if (phone) lines.push("📞 التليفون: " + phone);
+  lines.push("📝 الرسالة:");
+  lines.push(msg);
+  window.open("https://wa.me/" + wa + "?text=" + encodeURIComponent(lines.join("\n")), "_blank");
+  return true;
 }
 function sendFeedback(kind){
   var msg = ($("fbMsg").value || "").trim();
   if (!msg) { toast("من فضلك اكتب الرسالة الأول 🙏"); return; }
   var name = ($("fbName").value || "").trim(), phone = ($("fbPhone").value || "").trim();
-  var s = state.settings || {};
-  var wa = String(s.whatsapp || "").replace(/[^0-9]/g, "");
-  if (!wa) { toast("رقم الواتساب مش متسجل، كلّم المحل مباشرة"); return; }
-  if (wa.charAt(0) === "0") wa = "2" + wa;
-  else if (wa.indexOf("20") !== 0) wa = "20" + wa;
-  var lines = [kind === "suggestion" ? "💡 اقتراح من عميل وحيد ماركت" : "📣 شكوى من عميل وحيد ماركت", "—————————"];
-  if (name) lines.push("👤 الاسم: " + name);
-  if (phone) lines.push("📞 التليفون: " + phone);
-  lines.push("📝 الرسالة:");
-  lines.push(msg);
-  closeModal();
-  window.open("https://wa.me/" + wa + "?text=" + encodeURIComponent(lines.join("\n")), "_blank");
-  toast("اتفتحت واتساب — دوس إرسال عشان توصلنا ✅");
+  var cat = "", ordId = "";
+  if (kind === "complaint") {
+    cat = $("fbCat").value;
+    ordId = ($("fbOrder").value || "").trim();
+    if (ordId && !/^\d+$/.test(ordId)) { toast("رقم الطلب لازم يكون أرقام بس"); return; }
+    if (cat === "صنف ناقص في طلب" && !ordId) { toast("اكتب رقم الطلب عشان نعرف أنهي طلب 🙏"); return; }
+  }
+  var btn = $("fbSendBtn"); if (btn) { btn.disabled = true; btn.textContent = "بيتبعت… ⏳"; }
+  var opened = false;
+  function done(fid){
+    if (opened) return; opened = true;
+    openFeedbackWa(kind, fid, cat, ordId, name, phone, msg);
+    if (fid) {
+      openModal(sheetHead(kind === "suggestion" ? "💡 اتسجل اقتراحك ✅" : "📣 اتسجلت شكواك ✅") +
+        '<div class="confirm-box"><div class="ok-ico">🎉</div>' +
+        '<p style="font-weight:800">شكراً يا ' + (name ? esc(name) : "عميلنا") + '! رسالتك وصلتنا.</p>' +
+        '<p>رقم ' + (kind === "suggestion" ? "الاقتراح" : "الشكوى") + '<br><span class="ord-num">#' + fid + '</span></p>' +
+        '<p class="hint">احتفظ بالرقم ده عشان تسأل عنه بعدين — وهنرد عليك على واتساب 🙏</p>' +
+        '<button type="button" class="big-btn btn-brand" onclick="closeModal()">تمام 👍</button></div>');
+    } else {
+      closeModal();
+      toast("اتفتحت واتساب — دوس إرسال عشان توصلنا ✅");
+    }
+  }
+  var timer = setTimeout(function(){ done(null); }, 6000);
+  try {
+    api("submitFeedback", { kind: kind, category: cat, order_id: ordId, name: name, phone: phone, message: msg }).then(function(j){
+      clearTimeout(timer);
+      done(j && j.feedback_id);
+    }).catch(function(){ clearTimeout(timer); done(null); });
+  } catch (e) { clearTimeout(timer); done(null); }
 }
 $("suggestBtn").addEventListener("click", function(){ openFeedback("suggestion"); });
 $("complainBtn").addEventListener("click", function(){ openFeedback("complaint"); });
@@ -1062,7 +1115,7 @@ function logout(silent){
   var wasAdmin = state.view === "admin";
   state.token = ""; state.role = ""; state.username = "";
   localStorage.removeItem("wm_token"); localStorage.removeItem("wm_role"); localStorage.removeItem("wm_username");
-  state.pending = []; state.orders = []; state.newOrdersCount = 0; state.assistants = []; state.assistantsLoaded = false;
+  state.pending = []; state.orders = []; state.newOrdersCount = 0; state.feedback = []; state.newFeedbackCount = 0; state.assistants = []; state.assistantsLoaded = false;
   exitAdmin();
   updateAuthUI();
   if (!silent) toast("تم تسجيل الخروج 👋");
@@ -1136,7 +1189,7 @@ function enterAdmin(){
   $("pageFooter").classList.add("hidden");
   $("cartBar").classList.add("hidden");
   $("adminView").classList.remove("hidden");
-  if (isOwner() && ["products","categories","orders","pending","settings"].indexOf(state.adminTab) === -1) state.adminTab = "products";
+  if (isOwner() && ["products","categories","orders","feedback","pending","settings"].indexOf(state.adminTab) === -1) state.adminTab = "products";
   if (!isOwner() && ["products","categories","mine"].indexOf(state.adminTab) === -1) state.adminTab = "products";
   renderAdmin();
   refreshAdminData();
@@ -1156,6 +1209,10 @@ function refreshAdminData(){
     state.orders = j.data || [];
     state.newOrdersCount = state.orders.filter(function(o){ return o.status === "new"; }).length;
   }));
+  if (isOwner()) jobs.push(api("getFeedback").then(function(j){
+    state.feedback = j.data || [];
+    state.newFeedbackCount = state.feedback.filter(function(f){ return f.status === "new"; }).length;
+  }).catch(function(){ state.feedback = []; state.newFeedbackCount = 0; }));
   Promise.all(jobs).then(function(){ if (state.view === "admin") renderAdmin(); })
     .catch(function(){ if (state.view === "admin") renderAdmin(); });
 }
@@ -1166,6 +1223,7 @@ function adminTabs(){
       { id: "products", label: "📦 المنتجات" },
       { id: "categories", label: "🗂️ الأقسام" },
       { id: "orders", label: "🧾 الطلبات الواردة", badge: state.newOrdersCount },
+      { id: "feedback", label: "💬 الاقتراحات والشكاوى", badge: state.newFeedbackCount },
       { id: "pending", label: "⏳ الاعتماد", badge: state.pending.filter(function(c){ return c.status === "pending"; }).length },
       { id: "settings", label: "⚙️ الإعدادات" }
     ];
@@ -1198,6 +1256,7 @@ function renderAdmin(){
   if (state.adminTab === "products") renderAdminProducts(body);
   else if (state.adminTab === "categories") renderAdminCategories(body);
   else if (state.adminTab === "orders" && isOwner()) renderAdminOrders(body);
+  else if (state.adminTab === "feedback" && isOwner()) renderAdminFeedback(body);
   else if (state.adminTab === "pending" && isOwner()) renderAdminPending(body, true);
   else if (state.adminTab === "mine") renderAdminPending(body, false);
   else if (state.adminTab === "settings" && isOwner()) renderAdminSettings(body);
@@ -1598,6 +1657,32 @@ function renderAdminOrders(body){
       toast(st === "delivered" ? "تم توصيل الطلب ✅" : st === "cancelled" ? "اتلغى الطلب" : "الطلب بقى قيد التجهيز 👨‍🍳");
       refreshAdminData();
     }).catch(function(e){ toast("⚠️ " + e.message); refreshAdminData(); });
+  });
+}
+
+/* ---------- تبويب الاقتراحات والشكاوى (المالك) ---------- */
+function renderAdminFeedback(body){
+  var list = state.feedback || [];
+  if (!list.length) { body.innerHTML = '<div class="empty-msg">مفيش اقتراحات أو شكاوى لسه 📭</div>'; return; }
+  body.innerHTML = list.map(function(f){
+    var when = "";
+    try { when = new Date(f.created_at).toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" }); } catch(e){ when = String(f.created_at||""); }
+    var kindLabel = f.kind === "شكوى" ? "📣 شكوى" : "💡 اقتراح";
+    var actions = f.status === "new"
+      ? '<div class="adm-actions"><button type="button" class="btn-done" data-fbdone="'+f.id+'">✅ تمت المعالجة</button></div>' : "";
+    return '<div class="adm-card"><div class="adm-row"><div class="adm-info"><b>' + kindLabel + ' #' + f.id + '</b>'
+      + (f.category ? ' <span class="src-badge">📌 ' + esc(f.category) + '</span>' : "")
+      + (f.order_id ? ' <span class="src-badge">🧾 طلب #' + f.order_id + '</span>' : "")
+      + '<div class="sub">👤 ' + esc(f.name || "من غير اسم") + (f.phone ? ' • 📞 <a href="tel:' + esc(f.phone) + '" style="color:inherit">' + esc(f.phone) + '</a>' : "") + ' • ' + esc(when) + '</div>'
+      + '<div class="sub" style="white-space:pre-wrap">📝 ' + esc(f.message) + '</div></div>'
+      + '<span class="status-pill st-' + (f.status === "done" ? "delivered" : "new") + '">' + (f.status === "done" ? "تمت المعالجة ✅" : "جديدة") + '</span></div>'
+      + actions + '</div>';
+  }).join("");
+  var btns = body.querySelectorAll("[data-fbdone]");
+  for (var i=0;i<btns.length;i++) btns[i].addEventListener("click", function(){
+    var id = Number(this.getAttribute("data-fbdone"));
+    this.disabled = true;
+    api("setFeedbackStatus", { id: id, status: "done" }).then(function(){ toast("تمت المعالجة ✅"); refreshAdminData(); }).catch(function(e){ toast("⚠️ " + e.message); refreshAdminData(); });
   });
 }
 

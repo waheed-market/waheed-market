@@ -2,6 +2,7 @@
 // Database: Google Sheet "وحيد ماركت - قاعدة البيانات"
 // Client calls: POST JSON with Content-Type: text/plain (simple request, no preflight)
 // Body: {action, token, ...params}  ->  {ok:true, ...} or {ok:false, error:"..."}
+// Version 8 (2026-12-06 — جاهز للنشر كإصدار جديد، لم يُنشر بعد): أكشنات submitFeedback / getFeedback / setFeedbackStatus + تبويب Feedback (ترقيم مسلسل للاقتراحات والشكاوى).
 
 var SPREADSHEET_ID = '1C18HwwZRLJeYhsIznHmz76ChhhpodXfjtVYO1-idjnI';
 
@@ -297,6 +298,32 @@ function doPost(e) {
       notifyOwnerNewOrder_(orderId, total, cleanItems.length, body.customer_name, String(body.phone));
       return json_({ ok: true, order_id: orderId, total: total, delivery: delivery });
     }
+    // ---- public: اقتراحات وشكاوى (ترقيم مسلسل من السيرفر، زي أرقام الطلبات) ----
+    if (action === 'submitFeedback') {
+      var kindRaw = String(body.kind || '').trim();
+      var kind = (kindRaw === 'suggestion' || kindRaw === 'اقتراح') ? 'اقتراح'
+        : (kindRaw === 'complaint' || kindRaw === 'شكوى') ? 'شكوى' : '';
+      if (!kind) return json_({ ok: false, error: 'نوع الرسالة مش صحيح' });
+      var fbMsg = String(body.message || '').trim();
+      if (!fbMsg) return json_({ ok: false, error: 'اكتب الرسالة الأول' });
+      if (fbMsg.length > 2000) fbMsg = fbMsg.slice(0, 2000);
+      var fbCats = ['التطبيق', 'التوصيل', 'صنف ناقص في طلب', 'أخرى'];
+      var fbCat = String(body.category || '').trim();
+      if (kind === 'شكوى' && fbCats.indexOf(fbCat) === -1) return json_({ ok: false, error: 'اختار نوع الشكوى' });
+      if (kind === 'اقتراح' && fbCat && fbCats.indexOf(fbCat) === -1) return json_({ ok: false, error: 'نوع الشكوى مش صحيح' });
+      var fbOrder = String(body.order_id || '').trim();
+      if (fbOrder && !/^\d+$/.test(fbOrder)) return json_({ ok: false, error: 'رقم الطلب لازم يكون أرقام بس' });
+      if (kind === 'شكوى' && fbCat === 'صنف ناقص في طلب' && !fbOrder) return json_({ ok: false, error: 'اكتب رقم الطلب' });
+      lock = lock_();
+      var fsh = sheet_('Feedback');
+      if (!fsh) {
+        fsh = ss_().insertSheet('Feedback');
+        fsh.appendRow(['id', 'kind', 'category', 'order_id', 'name', 'phone', 'message', 'created_at', 'status']);
+      }
+      var fid = nextId_('Feedback');
+      fsh.appendRow([fid, kind, fbCat, fbOrder ? num_(fbOrder) : '', String(body.name || '').trim().slice(0, 100), String(body.phone || '').trim().slice(0, 30), fbMsg, now_(), 'new']);
+      return json_({ ok: true, feedback_id: fid });
+    }
 
     // ---- authed actions ----
     var me = auth_(body.token);
@@ -316,6 +343,21 @@ function doPost(e) {
       if (!ord) return json_({ ok: false, error: 'الطلب مش موجود' });
       lock = lock_();
       sheet_('Orders').getRange(ord._row, 9).setValue(body.status);
+      return json_({ ok: true });
+    }
+    if (action === 'getFeedback') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      var fb = rows_('Feedback').map(function (f) {
+        return { id: num_(f.id), kind: String(f.kind || ''), category: String(f.category || ''), order_id: (f.order_id === '' || f.order_id == null) ? null : num_(f.order_id), name: String(f.name || ''), phone: String(f.phone || ''), message: String(f.message || ''), created_at: f.created_at, status: String(f.status || 'new') };
+      }).reverse();
+      return json_({ ok: true, data: fb });
+    }
+    if (action === 'setFeedbackStatus') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      var fbRow = findRowById_('Feedback', body.id);
+      if (!fbRow) return json_({ ok: false, error: 'الرسالة مش موجودة' });
+      lock = lock_();
+      sheet_('Feedback').getRange(fbRow._row, 9).setValue(body.status === 'done' ? 'done' : 'new');
       return json_({ ok: true });
     }
     if (action === 'updateSettings') {
