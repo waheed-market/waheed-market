@@ -942,7 +942,7 @@ function orderViaWhatsApp(){
   setTimeout(waDone, 8000);
   var s = state.settings || {};
   var wa = String(s.whatsapp || "").replace(/[^0-9]/g, "");
-  if (!wa) { toast("رقم الواتساب مش متسجل، كلّم المحل مباشرة"); return; }
+  if (!wa) { toast("رقم الواتساب مش متسجل، كلّم المحل مباشرة"); waDone(); return; }
   if (wa.charAt(0) === "0") wa = "2" + wa;
   else if (wa.indexOf("20") !== 0) wa = "20" + wa;
   var sub = cartSubtotal(), del = deliveryFor(sub);
@@ -976,9 +976,17 @@ function orderViaWhatsApp(){
   lines.push("📞 التليفون: " + data.phone);
   lines.push("📍 العنوان: " + data.address);
   if (data.notes) lines.push("📝 ملاحظات: " + data.notes);
-  /* تسجيل الطلب في صفحة الطلبات بالمدير (بصوره) — في الخلفية، من غير ما يعطّل فتح واتساب */
-  try { api("placeOrder", Object.assign({}, data, { source: "whatsapp" })).then(function(){ waDone(); }).catch(function(){ waDone(); }); } catch (e) { waDone(); }
-  window.open("https://wa.me/" + wa + "?text=" + encodeURIComponent(lines.join("\n")), "_blank");
+  /* تسجيل الطلب أولًا عشان نجيب رقمه، وبعدين نفتح واتساب والرقم في أول الرسالة */
+  var opened = false;
+  function openWa(orderNum){
+    if (opened) return; opened = true;
+    var msg = lines.slice();
+    if (orderNum) msg.splice(1, 0, "🔢 رقم الطلب: #" + orderNum);
+    window.open("https://wa.me/" + wa + "?text=" + encodeURIComponent(msg.join("\n")), "_blank");
+    waDone();
+  }
+  var waTimer = setTimeout(function(){ openWa(null); }, 6000);
+  try { api("placeOrder", Object.assign({}, data, { source: "whatsapp" })).then(function(j){ clearTimeout(waTimer); openWa(j && j.order_id); }).catch(function(){ clearTimeout(waTimer); openWa(null); }); } catch (e) { clearTimeout(waTimer); openWa(null); }
 }
 $("cartBtn").addEventListener("click", openCart);
 $("cartBar").addEventListener("click", openCart);
