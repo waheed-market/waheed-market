@@ -357,7 +357,7 @@ function showOwnerPushBanner(OneSignal) {
 
     <section id="homeSections" class="hidden">
       <div id="offersWrap" class="hidden">
-        <h2 class="sec-title offers-title">🔥 عروض الأسبوع</h2>
+        <h2 class="sec-title offers-title">🔥 عروض</h2>
         <div class="prod-grid" id="offersGrid"></div>
       </div>
       <h2 class="sec-title">🛒 اتسوّق حسب القسم</h2>
@@ -582,14 +582,15 @@ function shownCount(cat){
   return shownProducts().filter(function(p){ return p.category === cat; }).length;
 }
 
-/* 🔥 عروض الأسبوع (قرار صاحب المحل 2026-12-06): الأسعار القديمة هنا فقط — السعر الحالي بييجي من الكتالوج.
+/* 🔥 العروض — الأسعار القديمة الحقيقية هنا فقط (قرار صاحب المحل 2026-12-06): السعر الحالي بييجي من الكتالوج.
    المصدر: التنزيلات الفعلية في مراجعات الأسعار اليومية 2026-12-04 و2026-12-05 و2026-12-06.
-   لتحديث عروض الأسبوع الجاي: بدّل الـ ids والأسعار القديمة هنا بس — من غير أي تعديل في الشيت. */
+   دي مش قايمة العروض نفسها — قايمة العروض بتتولد من rotatedOffers() تحت (تدوير كل 3 أيام، قرار صاحب المحل 2026-12-07).
+   لو منتج من دول ظهر في التدوير، سعره القديم بيظهر مشطوب + التوفير؛ غير كده بيظهر بسعره العادي. */
 var WEEKLY_OFFERS = {
   1960: 50, 1962: 49, 1976: 69, 1977: 50, 2108: 25, 2134: 23, 2245: 46,
   2300: 10, 2482: 18, 2489: 20, 2696: 40, 2837: 14, 3227: 74, 3059: 20.7, 1981: 20
 };
-/* السعر القديم المعروض للمنتج: سعر الشيت (لو المدير حط عرض) وإلا سعر عروض الأسبوع — بشرط يكون أعلى من السعر الحالي */
+/* السعر القديم المعروض للمنتج: سعر الشيت (لو المدير حط عرض) وإلا سعر التنزيلات الحقيقية — بشرط يكون أعلى من السعر الحالي */
 function offerOldPrice(p){
   var o = (p.old_price && Number(p.old_price) > Number(p.price)) ? Number(p.old_price) : null;
   if (o != null) return o;
@@ -598,6 +599,36 @@ function offerOldPrice(p){
 }
 function isOffer(p){ return offerOldPrice(p) != null; }
 function bySaving(a,b){ return (offerOldPrice(b)-Number(b.price)) - (offerOldPrice(a)-Number(a.price)); }
+
+/* 🔥 تدوير العروض كل 3 أيام (قرار صاحب المحل 2026-12-07): أي منتجات متوفرة بصور حقيقية، من أقسام متنوعة، ومش شرط يكون عليها خصم.
+   التدوير جوّه التطبيق نفسه: بذرة من التاريخ (بتتغير كل 3 أيام) فكل العملاء يشوفوا نفس المجموعة في نفس الفترة، من غير كرون ولا تعديل في الشيت.
+   المنتج اللي عليه خصم حقيقي (سعر قديم في الشيت أو في WEEKLY_OFFERS) بيظهر بالسعر القديم مشطوب + التوفير؛ واللي من غير خصم بيظهر بسعره العادي بس — ممنوع أي خصم مزيف. */
+var OFFERS_ROTATION_DAYS = 3, OFFERS_COUNT = 15;
+function mulberry32(a){ return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function rotatedOffers(){
+  var pool = shownProducts().filter(function(p){
+    return p.available && p.image_url && Number(p.price) > 0 && p.category !== "سجاير";
+  });
+  if (!pool.length) return [];
+  var days = Math.floor(Date.now() / 86400000);
+  var seed = Math.floor(days / OFFERS_ROTATION_DAYS);
+  var rnd = mulberry32(seed);
+  var byCat = {}, cats = [];
+  pool.forEach(function(p){ if (!byCat[p.category]) { byCat[p.category] = []; cats.push(p.category); } byCat[p.category].push(p); });
+  cats.forEach(function(c){ var arr = byCat[c]; for (var i = arr.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)); var t = arr[i]; arr[i] = arr[j]; arr[j] = t; } });
+  for (var i = cats.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)); var t = cats[i]; cats[i] = cats[j]; cats[j] = t; }
+  var out = [], idx = 0;
+  while (out.length < OFFERS_COUNT) {
+    var progressed = false;
+    for (var k = 0; k < cats.length && out.length < OFFERS_COUNT; k++) {
+      var arr = byCat[cats[k]];
+      if (idx < arr.length) { out.push(arr[idx]); progressed = true; }
+    }
+    if (!progressed) break;
+    idx++;
+  }
+  return out;
+}
 
 /* ================== واجهة العميل ================== */
 function renderHome(){
@@ -616,7 +647,7 @@ function renderHome(){
   $("catGrid").innerHTML = html;
   var cards = $("catGrid").querySelectorAll("[data-cat]");
   for (var i=0;i<cards.length;i++) cards[i].addEventListener("click", function(){ openCategory(this.getAttribute("data-cat")); });
-  var offers = shownProducts().filter(isOffer).sort(bySaving);
+  var offers = rotatedOffers().sort(bySaving);
   if (offers.length) {
     $("offersWrap").classList.remove("hidden");
     $("offersGrid").innerHTML = offers.map(productCard).join("");
@@ -762,8 +793,8 @@ function renderList(){
     title = state.currentCategory;
     items = shownProducts().filter(function(p){ return p.category === state.currentCategory; });
   } else if (state.view === "offers") {
-    title = "🔥 عروض الأسبوع";
-    items = shownProducts().filter(isOffer).sort(bySaving);
+    title = "🔥 عروض";
+    items = rotatedOffers();
   } else if (state.view === "search") {
     title = "نتائج البحث: " + state.searchQuery;
     var q = state.searchQuery.trim();
