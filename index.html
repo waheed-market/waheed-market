@@ -343,7 +343,7 @@ function showOwnerPushBanner(OneSignal) {
 <main id="storeView">
   <div class="search-wrap">
     <span class="s-ico">🔍</span>
-    <input id="searchInput" type="search" placeholder="دوّر على منتج… (أرز، لبن، شيبسي…)" autocomplete="off" />
+    <input id="searchInput" type="search" list="searchSuggest" placeholder="دوّر على منتج… (أرز، لبن، شيبسي…)" autocomplete="off" /><datalist id="searchSuggest"></datalist>
   </div>
 
   <div class="delivery-banner" role="note" aria-label="معلومات التوصيل">
@@ -356,7 +356,7 @@ function showOwnerPushBanner(OneSignal) {
     <div class="loader" id="homeLoader"><div class="spinner"></div>بنجهّز الكتالوج…</div>
 
     <section id="homeSections" class="hidden">
-      <div id="offersWrap" class="hidden">
+      <div id="myOrderWrap" class="hidden"></div><div id="reorderWrap" class="hidden"></div><div id="bestWrap" class="hidden"><h2 class="sec-title">⭐ الأكثر مبيعاً</h2><div class="prod-grid" id="bestGrid"></div></div><div id="offersWrap" class="hidden">
         <h2 class="sec-title offers-title">🔥 عروض</h2>
         <div class="prod-grid" id="offersGrid"></div>
       </div>
@@ -647,6 +647,30 @@ function renderHome(){
   $("catGrid").innerHTML = html;
   var cards = $("catGrid").querySelectorAll("[data-cat]");
   for (var i=0;i<cards.length;i++) cards[i].addEventListener("click", function(){ openCategory(this.getAttribute("data-cat")); });
+  /* اقتراحات البحث من أسماء المنتجات */
+  var dl = $("searchSuggest");
+  if (dl && !dl.children.length) dl.innerHTML = shownProducts().slice(0, 800).map(function(p){ return '<option value="'+esc(p.name)+'"></option>'; }).join("");
+  /* ⭐ الأكثر مبيعاً من الطلبات اللي اتسلمت */
+  var BEST = [3317,3275,2709,2834,3267,2384,1942,2831];
+  var best = BEST.map(productById).filter(function(p){ return p && p.available; });
+  if (best.length) { $("bestWrap").classList.remove("hidden"); $("bestGrid").innerHTML = best.map(productCard).join(""); bindProductCards($("bestGrid")); }
+  /* 🔁 اطلب تاني + حالة آخر طلب */
+  try {
+    var lastItems = JSON.parse(localStorage.getItem("wm_last_order") || "[]");
+    if (lastItems.length) {
+      $("reorderWrap").classList.remove("hidden");
+      $("reorderWrap").innerHTML = '<button type="button" class="big-btn btn-brand" id="reorderBtn" style="margin:.4rem 0">🔁 اطلب تاني نفس آخر طلب ('+lastItems.length+' صنف)</button>';
+      $("reorderBtn").addEventListener("click", function(){
+        lastItems.forEach(function(it){ if (productById(it.id)) state.cart[it.id] = Math.min(20, (state.cart[it.id]||0) + it.qty); });
+        refreshProductAreas(); toast("اتضاف آخر طلب للسلة 🛒"); openCart();
+      });
+    }
+    var myOrder = JSON.parse(localStorage.getItem("wm_my_order") || "null");
+    if (myOrder && myOrder.id) {
+      $("myOrderWrap").classList.remove("hidden");
+      $("myOrderWrap").innerHTML = '<div class="delivery-banner"><div class="db-main">🧾 آخر طلب ليك: #'+myOrder.id+'</div><div class="db-sub">اتسجل عندنا ✅ هنأكد معاك ونوصّله في مواعيد التوصيل (12 ظهرًا – 7 مساءً) 🚴</div></div>';
+    }
+  } catch(e){}
   var offers = rotatedOffers().sort(bySaving);
   if (offers.length) {
     $("offersWrap").classList.remove("hidden");
@@ -689,6 +713,7 @@ function changeQty(id, delta){
   var p = productById(id);
   if (!p) return;
   var q = (state.cart[id] || 0) + delta;
+  if (q > 20) { toast("أقصى كمية للصنف الواحد 20، لو محتاج أكتر كلّمنا واتساب 🙏"); return; }
   if (q <= 0) delete state.cart[id]; else state.cart[id] = q;
   refreshProductAreas();
   if ($("cartItems")) { renderCartItems(); renderCartTotals(); }
@@ -998,7 +1023,10 @@ function checkoutData(){
   var name = ($("custName").value || "").trim(), phone = ($("custPhone").value || "").trim(), addr = ($("custAddress").value || "").trim();
   if (!name || !phone || !addr) { toast("من فضلك اكتب الاسم والتليفون والعنوان 🙏"); return null; }
   /* بيانات العميل بتتسجل على تليفونه عشان الطلب الجاي يلاقيها جاهزة ومايكتبهاش تاني */
-  try { localStorage.setItem("wm_customer", JSON.stringify({ name: name, phone: phone, address: addr, payment: state.payment })); } catch(e){}
+  if (!/^01[0-9]{9}$/.test(phone.replace(/[^0-9]/g, ""))) { toast("رقم التليفون لازم يكون 11 رقم ويبدأ بـ 01 🙏"); return null; }
+  if (/المحلة|المنصورة|كفر الشيخ|القاهرة|الجيزة|الإسكندرية|اسكندرية|زفتى|سمنود|قطور|بسيون/.test(addr) && !confirm("التوصيل داخل طنطا فقط 📍 العنوان اللي كتبته بره طنطا؟ دوس إلغاء وعدّل العنوان، أو موافق لو العنوان في طنطا فعلاً.")) return null;
+  try { localStorage.setItem("wm_customer", JSON.stringify({ name: name, phone: phone, address: addr, payment: state.payment }));
+        localStorage.setItem("wm_last_order", JSON.stringify(cartEntries().map(function(e){ return { id: e.p.id, qty: e.qty }; }))); } catch(e){}
   return { customer_name: name, phone: phone, address: addr, notes: ($("orderNotes").value || "").trim(), payment_method: state.payment,
     client_order_id: 'ord-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
     items: cartEntries().map(function(e){ return { id: e.p.id, qty: e.qty }; }) };
@@ -1009,6 +1037,7 @@ function placeOrder(){
   var hasPre = hasPreorder();
   var btn = $("placeOrderBtn"); btn.disabled = true; btn.textContent = "بيتبعت الطلب… ⏳";
   api("placeOrder", data).then(function(j){
+    try { localStorage.setItem("wm_my_order", JSON.stringify({ id: j.order_id })); } catch(e){}
     state.cart = {}; refreshProductAreas();
     openModal(sheetHead("تم استلام طلبك ✅") +
       '<div class="confirm-box"><div class="ok-ico">🎉</div>' +
@@ -1073,7 +1102,7 @@ function orderViaWhatsApp(){
   function openWa(orderNum){
     if (opened) return; opened = true;
     var msg = lines.slice();
-    if (orderNum) msg.splice(1, 0, "🔢 رقم الطلب: #" + orderNum);
+    if (orderNum) { msg.splice(1, 0, "🔢 رقم الطلب: #" + orderNum); try { localStorage.setItem("wm_my_order", JSON.stringify({ id: orderNum })); } catch(e){} }
     window.open("https://wa.me/" + wa + "?text=" + encodeURIComponent(msg.join("\n")), "_blank");
     waDone();
   }
