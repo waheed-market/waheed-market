@@ -900,12 +900,15 @@ function openCart(){
     '<div class="totals" id="cartTotals"></div>' +
     '<div class="field"><label for="custName">الاسم *</label><input id="custName" type="text" placeholder="اسمك الكريم" autocomplete="name"></div>' +
     '<div class="field"><label for="custPhone">رقم التليفون *</label><input id="custPhone" type="tel" placeholder="01xxxxxxxxx" autocomplete="tel" dir="ltr" style="text-align:right"></div>' +
-    '<div class="field"><label for="custAddress">العنوان بالتفصيل *</label><textarea id="custAddress" placeholder="الشارع، رقم العمارة، الشقة، علامة مميزة…"></textarea></div>' +
+    '<div class="field"><label for="custAddress">العنوان بالتفصيل *</label><textarea id="custAddress" placeholder="الشارع، رقم العمارة، الشقة، علامة مميزة…"></textarea>' +
+    '<button type="button" class="big-btn btn-wa" id="locBtn" style="margin-top:.5rem">📍 ابعت موقعي على خرائط جوجل</button>' +
+    '<p class="hint" style="margin-top:.35rem">دوس الزرار ووافق على مشاركة الموقع، وهيتضاف رابط موقعك بالظبط على خرائط جوجل مع الطلب عشان المندوب يوصلك بسرعة 🚴</p></div>' +
     '<button type="button" class="big-btn btn-brand" id="placeOrderBtn">✅ تأكيد الطلب</button>' +
     '<button type="button" class="big-btn btn-wa" id="waOrderBtn">💬 اطلب واتساب بدل كده</button>' +
     '<p class="hint" style="text-align:center;margin-top:.6rem">هنأكّد الطلب معاك ونوصّله لحد باب البيت داخل طنطا 🚴</p>'
   );
   renderCartItems(); renderPayOpts(); renderCartTotals();
+  $("locBtn").addEventListener("click", shareLocation);
   $("placeOrderBtn").addEventListener("click", placeOrder);
   $("waOrderBtn").addEventListener("click", orderViaWhatsApp);
   var delivNote = document.createElement("div");
@@ -961,6 +964,25 @@ function renderPayOpts(){
 }
 function payLabel(v){
   return v === "vodafone_cash" ? "فودافون كاش" : v === "instapay" ? "إنستا باي" : "كاش عند الاستلام";
+}
+
+/* مشاركة موقع العميل: رابط خرائط جوجل بيتضاف للعنوان وبيوصل مع الطلب
+   في التطبيق والواتساب، عشان المندوب يوصل للمكان بالظبط */
+function shareLocation(){
+  var btn = $("locBtn");
+  if (!navigator.geolocation) { toast("المتصفح مش بيدعم مشاركة الموقع، اكتب العنوان بالتفصيل 🙏"); return; }
+  btn.disabled = true; btn.textContent = "بيتحدد موقعك… ⏳";
+  navigator.geolocation.getCurrentPosition(function(pos){
+    var link = "https://www.google.com/maps?q=" + pos.coords.latitude.toFixed(6) + "," + pos.coords.longitude.toFixed(6);
+    var ta = $("custAddress");
+    var cur = (ta.value || "").replace(/\n?📍 الموقع على خرائط جوجل: https:\/\/www\.google\.com\/maps\?q=[0-9.,-]+/g, "").trim();
+    ta.value = (cur ? cur + "\n" : "") + "📍 الموقع على خرائط جوجل: " + link;
+    btn.disabled = false; btn.textContent = "✅ اتضاف موقعك على خرائط جوجل";
+    toast("اتضاف موقعك مع الطلب 📍");
+  }, function(){
+    btn.disabled = false; btn.textContent = "📍 ابعت موقعي على خرائط جوجل";
+    toast("مش قادرين نحدد موقعك، وافق على إذن الموقع أو اكتب العنوان بالتفصيل 🙏");
+  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
 }
 function checkoutData(){
   var name = ($("custName").value || "").trim(), phone = ($("custPhone").value || "").trim(), addr = ($("custAddress").value || "").trim();
