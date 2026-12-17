@@ -907,6 +907,16 @@ function openCart(){
     '<button type="button" class="big-btn btn-wa" id="waOrderBtn">💬 اطلب واتساب بدل كده</button>' +
     '<p class="hint" style="text-align:center;margin-top:.6rem">هنأكّد الطلب معاك ونوصّله لحد باب البيت داخل طنطا 🚴</p>'
   );
+  /* لو العميل طلب قبل كده، بياناته بتتملى لوحدها */
+  try {
+    var savedCust = JSON.parse(localStorage.getItem("wm_customer") || "null");
+    if (savedCust) {
+      if (savedCust.name) $("custName").value = savedCust.name;
+      if (savedCust.phone) $("custPhone").value = savedCust.phone;
+      if (savedCust.address) $("custAddress").value = savedCust.address;
+      if (savedCust.payment) state.payment = savedCust.payment;
+    }
+  } catch(e){}
   renderCartItems(); renderPayOpts(); renderCartTotals();
   $("locBtn").addEventListener("click", shareLocation);
   $("placeOrderBtn").addEventListener("click", placeOrder);
@@ -987,6 +997,8 @@ function shareLocation(){
 function checkoutData(){
   var name = ($("custName").value || "").trim(), phone = ($("custPhone").value || "").trim(), addr = ($("custAddress").value || "").trim();
   if (!name || !phone || !addr) { toast("من فضلك اكتب الاسم والتليفون والعنوان 🙏"); return null; }
+  /* بيانات العميل بتتسجل على تليفونه عشان الطلب الجاي يلاقيها جاهزة ومايكتبهاش تاني */
+  try { localStorage.setItem("wm_customer", JSON.stringify({ name: name, phone: phone, address: addr, payment: state.payment })); } catch(e){}
   return { customer_name: name, phone: phone, address: addr, notes: ($("orderNotes").value || "").trim(), payment_method: state.payment,
     client_order_id: 'ord-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
     items: cartEntries().map(function(e){ return { id: e.p.id, qty: e.qty }; }) };
