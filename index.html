@@ -1633,9 +1633,31 @@ function pickThumb(e){
   var em = (e.p && e.p.emoji) || "🛒";
   return img ? '<img class="pick-thumb" src="'+esc(img)+'" alt="" loading="lazy" onerror="this.outerHTML=\'<span class=&quot;pick-thumb pick-emoji&quot;>'+esc(em)+'</span>\'">' : '<span class="pick-thumb pick-emoji">'+esc(em)+'</span>';
 }
+
+function bindOrderFilter(body){
+  var btns = body.querySelectorAll("[data-ofilter]");
+  for (var i=0;i<btns.length;i++) btns[i].addEventListener("click", function(){
+    state.ordersFilter = this.getAttribute("data-ofilter");
+    renderAdminOrders(body);
+  });
+}
 function renderAdminOrders(body){
   if (!state.orders.length) { body.innerHTML = '<div class="empty-msg">مفيش طلبات واردة لسه 📭</div>'; return; }
-  body.innerHTML = state.orders.map(function(o){
+  /* الطلبات اللي اتسلمت لوحدها: فلتر فوق القائمة، والافتراضي الطلبات الجارية */
+  var f = state.ordersFilter || "active";
+  function cnt(fn){ return state.orders.filter(fn).length; }
+  var chips = [["active","🧾 الطلبات الجارية",cnt(function(o){return o.status==="new"||o.status==="preparing";})],
+               ["delivered","✅ طلبات تم تسليمها",cnt(function(o){return o.status==="delivered";})],
+               ["cancelled","ملغية",cnt(function(o){return o.status==="cancelled";})],
+               ["all","الكل",state.orders.length]];
+  var chipsHtml = '<div style="display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.7rem">' + chips.map(function(c){
+    return '<button type="button" data-ofilter="'+c[0]+'" style="border:1.5px solid var(--line);border-radius:999px;padding:.35rem .8rem;font-weight:900;cursor:pointer;background:'+(f===c[0]?'var(--brand)':'transparent')+';color:'+(f===c[0]?'#fff':'inherit')+'">'+c[1]+' ('+c[2]+')</button>';
+  }).join("") + '</div>';
+  var shown = state.orders.filter(function(o){
+    return f==="all" ? true : f==="active" ? (o.status==="new"||o.status==="preparing") : o.status===f;
+  });
+  if (!shown.length) { body.innerHTML = chipsHtml + '<div class="empty-msg">مفيش طلبات في القسم ده 📭</div>'; bindOrderFilter(body); return; }
+  body.innerHTML = chipsHtml + shown.map(function(o){
     var items = [];
     try { items = JSON.parse(o.items || "[]"); } catch(e){}
     var picked = getPicked(o.id);
@@ -1686,6 +1708,7 @@ function renderAdminOrders(body){
       + '<div class="order-items">' + prog + itemsHtml + '<div style="border-top:1.5px dashed var(--line);margin-top:.3rem;padding-top:.35rem"><span>الإجمالي (شامل التوصيل)</span><span>'+money(o.total)+'</span></div></div>'
       + actions + '</div>';
   }).join("");
+  bindOrderFilter(body);
   var picks = body.querySelectorAll(".pick-item");
   for (var pi=0;pi<picks.length;pi++) picks[pi].addEventListener("click", function(){
     var oid = Number(this.getAttribute("data-oid")), idx = this.getAttribute("data-idx");
