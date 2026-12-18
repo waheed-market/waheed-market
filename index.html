@@ -13,11 +13,11 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="وحيد ماركت" />
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-<meta name="description" content="🛒 اطلب طلبات البيت من وحيد ماركت — بقالة وألبان ومشروبات وحلويات ومنظفات. التوصيل داخل مدينة طنطا فقط — 30 جنيه، ومجاني فوق 500 جنيه. الدفع: كاش أو فودافون كاش أو InstaPay" />
+<meta name="description" content="🛒 اطلب طلبات البيت من وحيد ماركت — بقالة وألبان ومشروبات وحلويات ومنظفات. التوصيل داخل مدينة طنطا فقط — 30 جنيه، ومجاني فوق 1000 جنيه. الدفع: كاش أو فودافون كاش أو InstaPay" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="وحيد ماركت" />
 <meta property="og:title" content="وحيد ماركت | Waheed Market" />
-<meta property="og:description" content="🛒 اطلب طلبات البيت من وحيد ماركت — بقالة وألبان ومشروبات وحلويات ومنظفات. التوصيل داخل مدينة طنطا فقط — 30 جنيه، ومجاني فوق 500 جنيه. الدفع: كاش أو فودافون كاش أو InstaPay" />
+<meta property="og:description" content="🛒 اطلب طلبات البيت من وحيد ماركت — بقالة وألبان ومشروبات وحلويات ومنظفات. التوصيل داخل مدينة طنطا فقط — 30 جنيه، ومجاني فوق 1000 جنيه. الدفع: كاش أو فودافون كاش أو InstaPay" />
 <meta property="og:url" content="https://waheed-market.netlify.app/" />
 <meta property="og:image" content="https://waheed-market.netlify.app/og-cover.jpg" />
 <meta property="og:image:width" content="1200" />
@@ -25,7 +25,7 @@
 <meta property="og:image:alt" content="وحيد ماركت — اطلب طلبات البيت أونلاين" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="وحيد ماركت | Waheed Market" />
-<meta name="twitter:description" content="🛒 اطلب طلبات البيت من وحيد ماركت — بقالة وألبان ومشروبات وحلويات ومنظفات. التوصيل داخل مدينة طنطا فقط — 30 جنيه، ومجاني فوق 500 جنيه. الدفع: كاش أو فودافون كاش أو InstaPay" />
+<meta name="twitter:description" content="🛒 اطلب طلبات البيت من وحيد ماركت — بقالة وألبان ومشروبات وحلويات ومنظفات. التوصيل داخل مدينة طنطا فقط — 30 جنيه، ومجاني فوق 1000 جنيه. الدفع: كاش أو فودافون كاش أو InstaPay" />
 <meta name="twitter:image" content="https://waheed-market.netlify.app/og-cover.jpg" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -730,7 +730,7 @@ function cartSubtotal(){
 function deliveryFor(subtotal){
   var s = state.settings || {};
   var fee = Number(s.delivery_fee != null ? s.delivery_fee : 30);
-  var free = Number(s.free_delivery_threshold != null ? s.free_delivery_threshold : 500);
+  var free = Number(s.free_delivery_threshold != null ? s.free_delivery_threshold : 1000);
   return (free > 0 && subtotal >= free) ? 0 : fee;
 }
 function renderCartBar(){
@@ -885,7 +885,7 @@ function renderPayBox(){
   });
   rows += '<div class="pay-row"><span class="pm">💵 كاش عند الاستلام</span></div>';
   $("payBoxRows").innerHTML = rows;
-  var fee = Number(s.delivery_fee != null ? s.delivery_fee : 30), free = Number(s.free_delivery_threshold != null ? s.free_delivery_threshold : 500);
+  var fee = Number(s.delivery_fee != null ? s.delivery_fee : 30), free = Number(s.free_delivery_threshold != null ? s.free_delivery_threshold : 1000);
   $("payBoxNote").textContent = "🚴 التوصيل داخل مدينة طنطا فقط بـ " + money(fee) + (free > 0 ? " — ومجاني لأي طلب بـ " + money(free) + " أو أكتر 🎉" : "");
   bindCopyButtons($("payBoxRows"));
 }
@@ -971,7 +971,7 @@ function renderCartItems(){
 function renderCartTotals(){
   var box = $("cartTotals"); if (!box) return;
   var sub = cartSubtotal(), del = deliveryFor(sub), s = state.settings || {};
-  var free = Number(s.free_delivery_threshold != null ? s.free_delivery_threshold : 500);
+  var free = Number(s.free_delivery_threshold != null ? s.free_delivery_threshold : 1000);
   var progress = "";
   if (del > 0 && free > 0) progress = '<div class="free-progress">ضيف منتجات بـ '+money(free - sub)+' كمان والتوصيل يبقى مجاني 🎉</div>';
   if (del === 0) progress = '<div class="free-progress">🎉 التوصيل مجاني لطلبك!</div>';
@@ -1841,7 +1841,7 @@ function renderAdminSettings(body){
     + '<div class="field"><label>اسم المحل</label><input id="sfName" type="text" value="'+esc(s.store_name||"")+'"></div>'
     + '<div class="field"><label>رقم واتساب الطلبات</label><input id="sfWa" type="tel" value="'+esc(s.whatsapp||"")+'" dir="ltr" style="text-align:right"></div>'
     + '<div class="field"><label>رسوم التوصيل (جنيه)</label><input id="sfFee" type="number" min="0" step="0.01" value="'+(s.delivery_fee != null ? s.delivery_fee : 30)+'" dir="ltr" style="text-align:right"></div>'
-    + '<div class="field"><label>التوصيل مجاني من (جنيه)</label><input id="sfFree" type="number" min="0" step="0.01" value="'+(s.free_delivery_threshold != null ? s.free_delivery_threshold : 500)+'" dir="ltr" style="text-align:right"></div>'
+    + '<div class="field"><label>التوصيل مجاني من (جنيه)</label><input id="sfFree" type="number" min="0" step="0.01" value="'+(s.free_delivery_threshold != null ? s.free_delivery_threshold : 1000)+'" dir="ltr" style="text-align:right"></div>'
     + '<div class="field"><label>رقم فودافون كاش</label><input id="sfVoda" type="tel" value="'+esc(s.vodafone_cash_number||"")+'" dir="ltr" style="text-align:right"></div>'
     + '<div class="field" style="margin-bottom:0"><label>رقم إنستا باي</label><input id="sfInsta" type="tel" value="'+esc(s.instapay_number||"")+'" dir="ltr" style="text-align:right"></div>'
     + '</div><button type="submit" class="big-btn btn-brand" id="sfSave">💾 حفظ الإعدادات</button></form>'
