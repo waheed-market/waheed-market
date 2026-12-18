@@ -665,10 +665,15 @@ function renderHome(){
         refreshProductAreas(); toast("اتضاف آخر طلب للسلة 🛒"); openCart();
       });
     }
+    var loyH = loyalty(); var custH = JSON.parse(localStorage.getItem("wm_customer") || "null");
+    if (loyH.orders > 0) {
+      $("myOrderWrap").classList.remove("hidden");
+      $("myOrderWrap").innerHTML = '<div class="delivery-banner"><div class="db-main">' + (loyH.orders >= 3 ? "👑 أهلاً بيك تاني" + (custH && custH.name ? " يا " + esc(custH.name) : "") + " — انت عميل مميز عندنا" : "⭐ أهلاً بيك تاني" + (custH && custH.name ? " يا " + esc(custH.name) : "")) + '</div><div class="db-sub">نقاطك: ' + loyH.points + ' نقطة — طلباتك معانا: ' + loyH.orders + (loyaltyFreeReason() ? " — " + loyaltyFreeReason() : " — كل طلب بيقربك من توصيل مجاني 🎁") + '</div></div>';
+    }
     var myOrder = JSON.parse(localStorage.getItem("wm_my_order") || "null");
     if (myOrder && myOrder.id) {
       $("myOrderWrap").classList.remove("hidden");
-      $("myOrderWrap").innerHTML = '<div class="delivery-banner"><div class="db-main">🧾 آخر طلب ليك: #'+myOrder.id+'</div><div class="db-sub">اتسجل عندنا ✅ هنأكد معاك ونوصّله في مواعيد التوصيل (12 ظهرًا – 7 مساءً) 🚴</div></div>';
+      $("myOrderWrap").innerHTML += '<div class="delivery-banner"><div class="db-main">🧾 آخر طلب ليك: #'+myOrder.id+'</div><div class="db-sub">اتسجل عندنا ✅ هنأكد معاك ونوصّله في مواعيد التوصيل (12 ظهرًا – 7 مساءً) 🚴</div></div>';
     }
   } catch(e){}
   var offers = rotatedOffers().sort(bySaving);
@@ -727,10 +732,15 @@ function cartEntries(){
 function cartSubtotal(){
   return cartEntries().reduce(function(s, e){ return s + Number(e.p.price) * e.qty; }, 0);
 }
+/* ⭐ نظام ولاء العميل المتكرر (قرار صاحب المحل 2026-12-18): نقاط + توصيل مجاني كل طلب خامس أو عند 100 نقطة + عميل مميز من الطلب التالت */
+function loyalty(){ try { return JSON.parse(localStorage.getItem("wm_loyalty") || "null") || { orders: 0, points: 0 }; } catch(e){ return { orders: 0, points: 0 }; } }
+function loyaltyFreeReason(){ var l = loyalty(); if (l.orders > 0 && (l.orders + 1) % 5 === 0) return "طلبك رقم " + (l.orders + 1) + " — التوصيل مجاني هدية مننا 🎁"; if (l.points >= 100) return "نقاطك وصلت " + l.points + " — التوصيل مجاني بالنقاط ⭐"; return ""; }
+function recordLoyalty(subtotal, usedPoints){ try { var l = loyalty(); l.orders += 1; l.points += Math.floor(subtotal / 10); if (usedPoints) l.points = Math.max(0, l.points - 100); localStorage.setItem("wm_loyalty", JSON.stringify(l)); } catch(e){} }
 function deliveryFor(subtotal){
   var s = state.settings || {};
   var fee = Number(s.delivery_fee != null ? s.delivery_fee : 30);
   var free = Number(s.free_delivery_threshold != null ? s.free_delivery_threshold : 1000);
+  if (loyaltyFreeReason()) return 0;
   return (free > 0 && subtotal >= free) ? 0 : fee;
 }
 function renderCartBar(){
@@ -974,7 +984,9 @@ function renderCartTotals(){
   var free = Number(s.free_delivery_threshold != null ? s.free_delivery_threshold : 1000);
   var progress = "";
   if (del > 0 && free > 0) progress = '<div class="free-progress">ضيف منتجات بـ '+money(free - sub)+' كمان والتوصيل يبقى مجاني 🎉</div>';
-  if (del === 0) progress = '<div class="free-progress">🎉 التوصيل مجاني لطلبك!</div>';
+  if (del === 0) progress = '<div class="free-progress">🎉 التوصيل مجاني لطلبك!' + (loyaltyFreeReason() ? " " + loyaltyFreeReason() : "") + '</div>';
+  var loy = loyalty();
+  if (loy.orders > 0) progress += '<div class="free-progress">⭐ نقاطك: ' + loy.points + ' نقطة — طلباتك معانا: ' + loy.orders + (loy.orders >= 3 ? " — انت عميل مميز عندنا 👑 طلبك ليه أولوية في التوصيل" : "") + '</div>';
   if (hasVarPrice()) progress += '<div class="free-progress">💲 في أصناف سعرها متغير (خضار وفاكهة) — الإجمالي النهائي يتحدد عند تأكيد الطلب 📞</div>';
   if (hasPreorder()) progress += '<div class="free-progress">📦 في أصناف غير متوفرة هنوفرها لك — هنأكد توفرها وسعرها معاك قبل التوصيل</div>';
   box.innerHTML = progress
@@ -1027,7 +1039,11 @@ function checkoutData(){
   if (/المحلة|المنصورة|كفر الشيخ|القاهرة|الجيزة|الإسكندرية|اسكندرية|زفتى|سمنود|قطور|بسيون/.test(addr) && !confirm("التوصيل داخل طنطا فقط 📍 العنوان اللي كتبته بره طنطا؟ دوس إلغاء وعدّل العنوان، أو موافق لو العنوان في طنطا فعلاً.")) return null;
   try { localStorage.setItem("wm_customer", JSON.stringify({ name: name, phone: phone, address: addr, payment: state.payment }));
         localStorage.setItem("wm_last_order", JSON.stringify(cartEntries().map(function(e){ return { id: e.p.id, qty: e.qty }; }))); } catch(e){}
-  return { customer_name: name, phone: phone, address: addr, notes: ($("orderNotes").value || "").trim(), payment_method: state.payment,
+  var loyC = loyalty(); var loyReason = loyaltyFreeReason();
+  var loyNotes = ($("orderNotes").value || "").trim();
+  if (loyC.orders >= 2) loyNotes += (loyNotes ? "\n" : "") + "⭐ عميل متكرر (طلب رقم " + (loyC.orders + 1) + ") — أولوية توصيل + هدية صغيرة مع الطلب 🎁";
+  if (loyReason) loyNotes += (loyNotes ? "\n" : "") + "🎁 توصيل مجاني ولاء: " + loyReason;
+  return { customer_name: name, phone: phone, address: addr, notes: loyNotes, payment_method: state.payment, loyalty_free: loyReason ? 1 : 0, loyalty_points_used: (loyC.points >= 100 && !((loyC.orders + 1) % 5 === 0)) ? 1 : 0,
     client_order_id: 'ord-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
     items: cartEntries().map(function(e){ return { id: e.p.id, qty: e.qty }; }) };
 }
@@ -1038,6 +1054,7 @@ function placeOrder(){
   var btn = $("placeOrderBtn"); btn.disabled = true; btn.textContent = "بيتبعت الطلب… ⏳";
   api("placeOrder", data).then(function(j){
     try { localStorage.setItem("wm_my_order", JSON.stringify({ id: j.order_id })); } catch(e){}
+    recordLoyalty(cartSubtotal(), data.loyalty_points_used);
     state.cart = {}; refreshProductAreas();
     openModal(sheetHead("تم استلام طلبك ✅") +
       '<div class="confirm-box"><div class="ok-ico">🎉</div>' +
@@ -1092,6 +1109,7 @@ function orderViaWhatsApp(){
   if (hasVarPrice()) lines.push("💲 ملحوظة: في أصناف سعرها متغير يومياً (خضار وفاكهة) — السعر النهائي يتحدد عند تأكيد الطلب.");
   lines.push("التوصيل: " + (del === 0 ? "مجاني" : money(del)));
   lines.push("الإجمالي: " + money(sub + del));
+  if (data.loyalty_free) lines.push("🎁 التوصيل مجاني — مكافأة عميل متكرر ⭐");
   lines.push("💳 الدفع: " + payLabel(data.payment_method));
   lines.push("👤 الاسم: " + data.customer_name);
   lines.push("📞 التليفون: " + data.phone);
@@ -1107,7 +1125,7 @@ function orderViaWhatsApp(){
     waDone();
   }
   var waTimer = setTimeout(function(){ openWa(null); }, 6000);
-  try { api("placeOrder", Object.assign({}, data, { source: "whatsapp" })).then(function(j){ clearTimeout(waTimer); openWa(j && j.order_id); }).catch(function(){ clearTimeout(waTimer); openWa(null); }); } catch (e) { clearTimeout(waTimer); openWa(null); }
+  try { api("placeOrder", Object.assign({}, data, { source: "whatsapp" })).then(function(j){ clearTimeout(waTimer); recordLoyalty(sub, data.loyalty_points_used); openWa(j && j.order_id); }).catch(function(){ clearTimeout(waTimer); openWa(null); }); } catch (e) { clearTimeout(waTimer); openWa(null); }
 }
 /* ================== اقتراحات وشكاوى (ترقيم مسلسل من السيرفر + واتساب) ================== */
 var FEEDBACK_CATS = ["التطبيق", "التوصيل", "صنف ناقص في طلب", "أخرى"];
