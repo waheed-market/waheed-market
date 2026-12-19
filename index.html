@@ -361,7 +361,7 @@ function showOwnerPushBanner(OneSignal) {
         <div class="prod-grid" id="offersGrid"></div>
       </div>
       <h2 class="sec-title">🛒 اتسوّق حسب القسم</h2>
-      <div class="cat-grid" id="catGrid"></div><div id="cartonsWrap" class="hidden"><h2 class="sec-title">📦 كرتونة رمضان</h2><div id="cartonsList"></div></div><div id="ramadanWrap" class="hidden"><h2 class="sec-title">🌙 احتياجات رمضان</h2><div class="prod-grid" id="ramadanGrid"></div></div>
+      <div class="cat-grid" id="catGrid"></div><div id="cartonsWrap" class="hidden"><h2 class="sec-title">📦 كرتونة رمضان</h2><div id="cartonsList"></div></div>
 
       <div class="pay-box">
         <h3>💳 طرق الدفع</h3>
@@ -703,9 +703,6 @@ function renderHome(){
     }); });
   }
   /* 🌙 احتياجات رمضان من منتجات موجودة فعلاً + زر مشاركة المتجر (2026-12-19) */
-  var RAMADAN = [3365,3366,3275,3281,3283,3297,2264,2271,2286,2679,2699,2854,2853,2858,3367,3368,3369,3370,3371,3372,3373,3374,3375,3376,3377,3378];
-  var ram = RAMADAN.map(productById).filter(function(p){ return p; });
-  if (ram.length) { $("ramadanWrap").classList.remove("hidden"); $("ramadanGrid").innerHTML = ram.map(productCard).join(""); bindProductCards($("ramadanGrid")); }
   var shareBtn = $("shareStoreBtn");
   if (shareBtn && !shareBtn.dataset.bound) { shareBtn.dataset.bound = "1"; shareBtn.addEventListener("click", function(){
     var txt = "🛒 وحيد ماركت في طنطا — اطلب طلبات البيت أونلاين والتوصيل لحد باب البيت داخل طنطا\n⭐ كل طلب بيجمع لك نقاط وكل طلب خامس توصيله مجاني\n🌐 https://waheed-market.vercel.app/";
