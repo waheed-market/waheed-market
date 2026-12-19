@@ -1340,6 +1340,7 @@ function adminTabs(){
       { id: "products", label: "📦 المنتجات" },
       { id: "categories", label: "🗂️ الأقسام" },
       { id: "orders", label: "🧾 الطلبات الواردة", badge: state.newOrdersCount },
+      { id: "customers", label: "👥 العملاء" },
       { id: "feedback", label: "💬 الاقتراحات والشكاوى", badge: state.newFeedbackCount },
       { id: "pending", label: "⏳ الاعتماد", badge: state.pending.filter(function(c){ return c.status === "pending"; }).length },
       { id: "settings", label: "⚙️ الإعدادات" }
@@ -1373,6 +1374,7 @@ function renderAdmin(){
   if (state.adminTab === "products") renderAdminProducts(body);
   else if (state.adminTab === "categories") renderAdminCategories(body);
   else if (state.adminTab === "orders" && isOwner()) renderAdminOrders(body);
+  else if (state.adminTab === "customers" && isOwner()) renderAdminCustomers(body);
   else if (state.adminTab === "feedback" && isOwner()) renderAdminFeedback(body);
   else if (state.adminTab === "pending" && isOwner()) renderAdminPending(body, true);
   else if (state.adminTab === "mine") renderAdminPending(body, false);
@@ -1705,6 +1707,52 @@ function bindOrderFilter(body){
     renderAdminOrders(body);
   });
 }
+
+/* ---------- تبويب العملاء: قاعدة بيانات وإحصاءات (قرار صاحب المحل 2026-12-19) ---------- */
+function renderAdminCustomers(body){
+  var byPhone = {};
+  state.orders.forEach(function(o){
+    var phone = String(o.phone || "").replace(/[^0-9]/g, "");
+    if (phone.length === 10 && phone.charAt(0) === "1") phone = "0" + phone;
+    var key = phone || ("name:" + (o.customer_name || ""));
+    if (!byPhone[key]) byPhone[key] = { name: o.customer_name || "", phone: phone, address: o.address || "", orders: 0, delivered: 0, spent: 0, last: "", first: "" };
+    var c = byPhone[key];
+    c.orders++;
+    if (o.status === "delivered") { c.delivered++; c.spent += Number(o.total) || 0; }
+    if (o.customer_name) c.name = o.customer_name;
+    if (o.address) c.address = o.address;
+    var d = String(o.created_at || "");
+    if (d > c.last) c.last = d;
+    if (!c.first || d < c.first) c.first = d;
+  });
+  var list = Object.keys(byPhone).map(function(k){ return byPhone[k]; })
+    .sort(function(a, b){ return b.orders - a.orders || b.spent - a.spent; });
+  var repeat = list.filter(function(c){ return c.orders > 1; }).length;
+  var revenue = list.reduce(function(s, c){ return s + c.spent; }, 0);
+  var deliveredOrders = list.reduce(function(s, c){ return s + c.delivered; }, 0);
+  var q = (state.customerSearch || "").trim();
+  var shown = q ? list.filter(function(c){ return c.name.indexOf(q) >= 0 || c.phone.indexOf(q) >= 0; }) : list;
+  function dstr(d){ return d ? d.slice(0, 10) : "—"; }
+  body.innerHTML =
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.5rem;margin-bottom:.8rem">'
+    + [["👥 إجمالي العملاء", list.length], ["🔁 عملاء بيطلبوا تاني", repeat], ["🧾 طلبات اتسلمت", deliveredOrders],
+       ["💰 إجمالي المبيعات", money(revenue)], ["📊 متوسط الطلب", deliveredOrders ? money(revenue / deliveredOrders) : "—"]]
+      .map(function(x){ return '<div style="border:1.5px solid var(--line);border-radius:14px;padding:.6rem;text-align:center"><div style="font-size:.82rem;opacity:.75;font-weight:800">' + x[0] + '</div><div style="font-size:1.15rem;font-weight:900">' + x[1] + '</div></div>'; }).join("")
+    + '</div>'
+    + '<div class="search-wrap"><span class="s-ico">🔍</span><input id="custSearch" type="search" placeholder="دوّر باسم العميل أو رقم تليفونه…" value="' + esc(q) + '"></div>'
+    + (shown.length ? shown.map(function(c){
+        var wa = c.phone ? "https://wa.me/2" + c.phone : "";
+        return '<div style="border:1.5px solid var(--line);border-radius:14px;padding:.7rem;margin-bottom:.5rem">'
+          + '<div style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap"><b>' + (c.orders >= 3 ? "👑 " : c.orders > 1 ? "🔁 " : "") + esc(c.name) + '</b><span style="font-weight:900">' + c.orders + ' طلب</span></div>'
+          + '<div style="font-size:.9rem;opacity:.85">📞 ' + esc(c.phone || "—") + (wa ? ' — <a href="' + wa + '" target="_blank" rel="noopener">واتساب 💬</a>' : "") + '</div>'
+          + '<div style="font-size:.9rem;opacity:.85">📍 ' + esc(String(c.address).split("\n")[0]) + '</div>'
+          + '<div style="font-size:.9rem">💰 صرف: <b>' + money(c.spent) + '</b> — متوسط طلبه: ' + (c.delivered ? money(c.spent / c.delivered) : "—") + ' — آخر طلب: ' + dstr(c.last) + ' — أول طلب: ' + dstr(c.first) + '</div>'
+          + '</div>';
+      }).join("") : '<div class="empty-msg">مفيش عملاء لسه 📭</div>');
+  var inp = $("custSearch");
+  if (inp) inp.addEventListener("input", function(){ state.customerSearch = this.value; var pos = this.selectionStart; renderAdminCustomers(body); var n = $("custSearch"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } });
+}
+
 function renderAdminOrders(body){
   if (!state.orders.length) { body.innerHTML = '<div class="empty-msg">مفيش طلبات واردة لسه 📭</div>'; return; }
   /* الطلبات اللي اتسلمت لوحدها: فلتر فوق القائمة، والافتراضي الطلبات الجارية */
