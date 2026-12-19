@@ -356,7 +356,7 @@ function showOwnerPushBanner(OneSignal) {
     <div class="loader" id="homeLoader"><div class="spinner"></div>بنجهّز الكتالوج…</div>
 
     <section id="homeSections" class="hidden">
-      <div id="myOrderWrap" class="hidden"></div><div id="reorderWrap" class="hidden"></div><div id="bestWrap" class="hidden"><h2 class="sec-title">⭐ الأكثر مبيعاً</h2><div class="prod-grid" id="bestGrid"></div></div><div id="ramadanWrap" class="hidden"><h2 class="sec-title">🌙 احتياجات رمضان</h2><div class="prod-grid" id="ramadanGrid"></div></div><div id="shareWrap"><button type="button" class="big-btn btn-wa" id="shareStoreBtn" style="margin:.6rem 0">💬 شارك المتجر مع أصحابك على واتساب</button></div><div id="offersWrap" class="hidden">
+      <div id="myOrderWrap" class="hidden"></div><div id="reorderWrap" class="hidden"></div><div id="bestWrap" class="hidden"><h2 class="sec-title">⭐ الأكثر مبيعاً</h2><div class="prod-grid" id="bestGrid"></div></div><div id="cartonsWrap" class="hidden"><h2 class="sec-title">📦 كرتونة رمضان</h2><div id="cartonsList"></div></div><div id="ramadanWrap" class="hidden"><h2 class="sec-title">🌙 احتياجات رمضان</h2><div class="prod-grid" id="ramadanGrid"></div></div><div id="shareWrap"><button type="button" class="big-btn btn-wa" id="shareStoreBtn" style="margin:.6rem 0">💬 شارك المتجر مع أصحابك على واتساب</button></div><div id="offersWrap" class="hidden">
         <h2 class="sec-title offers-title">🔥 عروض</h2>
         <div class="prod-grid" id="offersGrid"></div>
       </div>
@@ -682,6 +682,25 @@ function renderHome(){
     }
   } catch(e){}
 
+
+  /* 📦 كرتونة رمضان 3 أحجام — السعر مجموع منتجاتها بالظبط (2026-12-19) */
+  var CARTONS = [
+    {name:"كرتونة الخير — الصغيرة", items:[[2856,1],[1530,1],[2825,1],[2834,1],[2807,1],[533,1],[544,1],[2776,1],[2679,1]]},
+    {name:"كرتونة البركة — المتوسطة", items:[[2856,1],[1530,1],[2825,1],[2834,1],[2807,1],[1528,1],[544,1],[2776,1],[2679,1],[416,1],[2858,1],[3285,1]]},
+    {name:"كرتونة التوفير — الكبيرة", items:[[2856,2],[1530,2],[2825,2],[2834,1],[2807,1],[1528,1],[544,2],[2776,1],[2679,1],[2699,1],[416,2],[2858,1],[3285,1],[2264,1]]}
+  ];
+  var cw = $("cartonsWrap");
+  if (cw && !cw.dataset.done) {
+    cw.dataset.done = "1"; cw.classList.remove("hidden");
+    $("cartonsList").innerHTML = CARTONS.map(function(c, ci){
+      var total = 0, lines = c.items.map(function(it){ var p = productById(it[0]); if(!p) return ""; total += p.price * it[1]; return "<li>" + esc(p.name) + (it[1]>1 ? " × " + it[1] : "") + "</li>"; }).join("");
+      return '<div class="carton-card" style="background:#fff;border:2px solid #d4af37;border-radius:14px;padding:.8rem;margin:.6rem 0"><h3 style="margin:.2rem 0">🌙 ' + c.name + '</h3><ul style="margin:.4rem 0;padding-inline-start:1.2rem">' + lines + '</ul><div style="font-weight:bold">الإجمالي: ' + total.toFixed(2) + ' جنيه</div><button type="button" class="big-btn btn-wa" data-carton="' + ci + '" style="margin-top:.5rem">🛒 ضيف الكرتونة للسلة</button></div>';
+    }).join("");
+    $("cartonsList").querySelectorAll("[data-carton]").forEach(function(btn){ btn.addEventListener("click", function(){
+      CARTONS[+btn.dataset.carton].items.forEach(function(it){ changeQty(it[0], it[1]); });
+      openCart();
+    }); });
+  }
   /* 🌙 احتياجات رمضان من منتجات موجودة فعلاً + زر مشاركة المتجر (2026-12-19) */
   var RAMADAN = [3275,3281,3283,3297,2264,2271,2286,2679,2699,2854,2853,2858];
   var ram = RAMADAN.map(productById).filter(function(p){ return p && p.available; });
