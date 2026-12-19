@@ -723,7 +723,8 @@ function productCard(p){
   var op = offerOldPrice(p);
   var offer = (!varPrice(p) && op != null)
     ? '<span class="offer-badge">وفّر '+money(op-Number(p.price))+'</span>' : "";
-  var unav = !p.available ? '<span class="unavail-badge">غير متوفر — اطلبها وهنوفرها لك</span>' : "";
+  var coming = p.name.indexOf("ستتوفر") > -1;
+  var unav = coming ? '<span class="unavail-badge">🌙 ستتوفر قريباً</span>' : (!p.available ? '<span class="unavail-badge">غير متوفر — اطلبها وهنوفرها لك</span>' : "");
   var ctrl;
   if (inCart > 0) ctrl = '<div class="qty-ctrl"><button type="button" data-dec="'+p.id+'" aria-label="تقليل">−</button><span class="q">'+inCart+'</span><button type="button" data-inc="'+p.id+'" aria-label="زيادة">+</button></div>';
   else if (!p.available) ctrl = '<button type="button" class="add-btn" data-add="'+p.id+'">🛒 اطلبها وهنوفرها لك</button>';
@@ -731,9 +732,9 @@ function productCard(p){
   return '<article class="prod-card"><div class="prod-media">'+offer+media+unav+'</div><div class="prod-body">'
     + '<div class="prod-name">'+esc(p.name)+'</div>'
     + (p.unit ? '<div class="prod-unit">'+esc(p.unit)+'</div>' : "")
-    + '<div class="prod-price">' + (varPrice(p) ? '<span class="price-now">السعر متغير يومياً 💲</span>' : '<span class="price-now">'+money(p.price)+'</span>')
+    + '' + (coming ? '<div class="prod-price"><span class="price-now">ستتوفر قريباً 🌙</span></div>' : '<div class="prod-price">' + (varPrice(p) ? '<span class="price-now">السعر متغير يومياً 💲</span>' : '<span class="price-now">'+money(p.price)+'</span>'))
     + ((!varPrice(p) && op != null) ? '<span class="price-old">'+money(op)+'</span>' : "")
-    + '</div>' + (varPrice(p) ? '<div class="hint">يُحدد السعر عند تأكيد الطلب 📞</div>' : "") + (!p.available ? '<div class="hint">السعر يُؤكد معاك قبل التوصيل 📞</div>' : "") + '<div class="add-row">'+ctrl+'</div></div></article>';
+    + (coming ? '' : '</div>') + (!coming && varPrice(p) ? '<div class="hint">يُحدد السعر عند تأكيد الطلب 📞</div>' : "") + (!coming && !p.available ? '<div class="hint">السعر يُؤكد معاك قبل التوصيل 📞</div>' : "") + '<div class="add-row">'+ctrl+'</div></div></article>';
 }
 function bindProductCards(root){
   var add = root.querySelectorAll("[data-add]"), inc = root.querySelectorAll("[data-inc]"), dec = root.querySelectorAll("[data-dec]"), i;
