@@ -702,7 +702,7 @@ function renderHome(){
     }); });
   }
   /* 🌙 احتياجات رمضان من منتجات موجودة فعلاً + زر مشاركة المتجر (2026-12-19) */
-  var RAMADAN = [3275,3281,3283,3297,2264,2271,2286,2679,2699,2854,2853,2858];
+  var RAMADAN = [3365,3366,3275,3281,3283,3297,2264,2271,2286,2679,2699,2854,2853,2858];
   var ram = RAMADAN.map(productById).filter(function(p){ return p && p.available; });
   if (ram.length) { $("ramadanWrap").classList.remove("hidden"); $("ramadanGrid").innerHTML = ram.map(productCard).join(""); bindProductCards($("ramadanGrid")); }
   var shareBtn = $("shareStoreBtn");
