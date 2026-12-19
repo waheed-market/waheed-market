@@ -2106,6 +2106,7 @@ if (isLoggedIn()) {
 }
 </script>
 <div id="newYearSplash" style="position:fixed;inset:0;z-index:9999;background:#08080a;display:flex;align-items:center;justify-content:center;transition:opacity .6s"><img fetchpriority="high" src="images/newyear2027.jpg" alt="وحيد ماركت يهنئكم بالعام الجديد" style="max-width:100%;max-height:100%;object-fit:contain"></div>
-<script>if(new Date()>new Date("2027-01-07T23:59:59")){document.getElementById("newYearSplash").remove();}setTimeout(function(){var el=document.getElementById("newYearSplash");if(el){el.style.opacity="0";setTimeout(function(){el.remove();},650);}},3000);var _nys=document.getElementById("newYearSplash");if(_nys)_nys.addEventListener("click",function(){this.remove();});</script>
+<script>var _today=new Date().toDateString();var _seen=null;try{_seen=localStorage.getItem("wm_ny_seen");}catch(e){}
+if(new Date()>new Date("2027-01-07T23:59:59")||_seen===_today){document.getElementById("newYearSplash").remove();}else{try{localStorage.setItem("wm_ny_seen",_today);}catch(e){}}setTimeout(function(){var el=document.getElementById("newYearSplash");if(el){el.style.opacity="0";setTimeout(function(){el.remove();},650);}},3000);var _nys=document.getElementById("newYearSplash");if(_nys)_nys.addEventListener("click",function(){this.remove();});</script>
 </body>
 </html>
