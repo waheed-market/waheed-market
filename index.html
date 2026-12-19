@@ -356,7 +356,7 @@ function showOwnerPushBanner(OneSignal) {
     <div class="loader" id="homeLoader"><div class="spinner"></div>بنجهّز الكتالوج…</div>
 
     <section id="homeSections" class="hidden">
-      <div id="myOrderWrap" class="hidden"></div><div id="reorderWrap" class="hidden"></div><div id="bestWrap" class="hidden"><h2 class="sec-title">⭐ الأكثر مبيعاً</h2><div class="prod-grid" id="bestGrid"></div></div><div id="offersWrap" class="hidden">
+      <div id="myOrderWrap" class="hidden"></div><div id="reorderWrap" class="hidden"></div><div id="bestWrap" class="hidden"><h2 class="sec-title">⭐ الأكثر مبيعاً</h2><div class="prod-grid" id="bestGrid"></div></div><div id="ramadanWrap" class="hidden"><h2 class="sec-title">🌙 احتياجات رمضان</h2><div class="prod-grid" id="ramadanGrid"></div></div><div id="shareWrap"><button type="button" class="big-btn btn-wa" id="shareStoreBtn" style="margin:.6rem 0">💬 شارك المتجر مع أصحابك على واتساب</button></div><div id="offersWrap" class="hidden">
         <h2 class="sec-title offers-title">🔥 عروض</h2>
         <div class="prod-grid" id="offersGrid"></div>
       </div>
@@ -681,6 +681,16 @@ function renderHome(){
       $("myOrderWrap").innerHTML += '<div class="delivery-banner"><div class="db-main">🧾 آخر طلب ليك: #'+myOrder.id+'</div><div class="db-sub">اتسجل عندنا ✅ هنأكد معاك ونوصّله في مواعيد التوصيل (12 ظهرًا – 7 مساءً) 🚴</div></div>';
     }
   } catch(e){}
+
+  /* 🌙 احتياجات رمضان من منتجات موجودة فعلاً + زر مشاركة المتجر (2026-12-19) */
+  var RAMADAN = [3275,3281,3283,3297,2264,2271,2286,2679,2699,2854,2853,2858];
+  var ram = RAMADAN.map(productById).filter(function(p){ return p && p.available; });
+  if (ram.length) { $("ramadanWrap").classList.remove("hidden"); $("ramadanGrid").innerHTML = ram.map(productCard).join(""); bindProductCards($("ramadanGrid")); }
+  var shareBtn = $("shareStoreBtn");
+  if (shareBtn && !shareBtn.dataset.bound) { shareBtn.dataset.bound = "1"; shareBtn.addEventListener("click", function(){
+    var txt = "🛒 وحيد ماركت في طنطا — اطلب طلبات البيت أونلاين والتوصيل لحد باب البيت داخل طنطا\n⭐ كل طلب بيجمع لك نقاط وكل طلب خامس توصيله مجاني\n🌐 https://waheed-market.vercel.app/";
+    window.open("https://wa.me/?text=" + encodeURIComponent(txt), "_blank");
+  }); }
   var offers = rotatedOffers().sort(bySaving);
   if (offers.length) {
     $("offersWrap").classList.remove("hidden");
