@@ -651,8 +651,13 @@ function renderHome(){
   var dl = $("searchSuggest");
   if (dl && !dl.children.length) dl.innerHTML = shownProducts().slice(0, 800).map(function(p){ return '<option value="'+esc(p.name)+'"></option>'; }).join("");
   /* ⭐ الأكثر مبيعاً من الطلبات اللي اتسلمت */
-  var BEST = [3317,3275,2709,2834,3267,2384,1942,2831];
-  var best = BEST.map(productById).filter(function(p){ return p && p.available; });
+  /* الأكثر مبيعاً: 4 منتجات بس، بتتغير عشوائي كل يوم لحد ما نوصل 200 طلب (قرار صاحب المحل 2026-12-19) */
+  var BEST_POOL = [3317,3275,2709,2834,3267,2384,1942,2831,3268,3270,3280,3290,3300,3310,3320,3330];
+  var daySeed = Math.floor(Date.now() / 86400000);
+  var rng = mulberry32(daySeed * 7919 + 13);
+  var pool = BEST_POOL.slice();
+  for (var bi = pool.length - 1; bi > 0; bi--) { var bj = Math.floor(rng() * (bi + 1)); var bt = pool[bi]; pool[bi] = pool[bj]; pool[bj] = bt; }
+  var best = pool.map(productById).filter(function(p){ return p && p.available; }).slice(0, 4);
   if (best.length) { $("bestWrap").classList.remove("hidden"); $("bestGrid").innerHTML = best.map(productCard).join(""); bindProductCards($("bestGrid")); }
   /* 🔁 اطلب تاني + حالة آخر طلب */
   try {
