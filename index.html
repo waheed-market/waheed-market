@@ -2072,7 +2072,7 @@ if (isLoggedIn()) {
   api("listPendingChanges").then(function(j){ state.pending = j.data || []; updatePendingPill(); }).catch(function(){});
 }
 </script>
-<div id="newYearSplash" style="position:fixed;inset:0;z-index:9999;background:#0a2818;display:flex;align-items:center;justify-content:center;transition:opacity .6s"><img src="images/newyear2027.jpg" alt="وحيد ماركت يهنئكم بالعام الجديد" style="max-width:100%;max-height:100%;object-fit:contain"></div>
+<div id="newYearSplash" style="position:fixed;inset:0;z-index:9999;background:#08080a;display:flex;align-items:center;justify-content:center;transition:opacity .6s"><img src="images/newyear2027.jpg" alt="وحيد ماركت يهنئكم بالعام الجديد" style="max-width:100%;max-height:100%;object-fit:contain"></div>
 <script>setTimeout(function(){var el=document.getElementById("newYearSplash");if(el){el.style.opacity="0";setTimeout(function(){el.remove();},650);}},3000);document.getElementById("newYearSplash").addEventListener("click",function(){this.remove();});</script>
 </body>
 </html>
