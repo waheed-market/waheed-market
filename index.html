@@ -685,19 +685,19 @@ function renderHome(){
 
   /* 📦 كرتونة رمضان 3 أحجام — السعر مجموع منتجاتها بالظبط (2026-12-19) */
   var CARTONS = [
-    {name:"كرتونة الخير — الصغيرة", items:[[2856,1],[1530,1],[2825,1],[2834,1],[2807,1],[533,1],[544,1],[2776,1],[2679,1]]},
-    {name:"كرتونة البركة — المتوسطة", items:[[2856,1],[1530,1],[2825,1],[2834,1],[2807,1],[1528,1],[544,1],[2776,1],[2679,1],[416,1],[2858,1],[3285,1]]},
-    {name:"كرتونة التوفير — الكبيرة", items:[[2856,2],[1530,2],[2825,2],[2834,1],[2807,1],[1528,1],[544,2],[2776,1],[2679,1],[2699,1],[416,2],[2858,1],[3285,1],[2264,1]]}
+    {name:"كرتونة الخير — الصغيرة", price:250, items:[[1552,1],[1530,1],[1537,2],[2811,1],[533,1],[544,1],[2778,2],[2676,1]]},
+    {name:"كرتونة البركة — المتوسطة", price:400, items:[[1552,1],[1530,1],[1537,2],[2811,1],[533,1],[2863,1],[2778,2],[2676,1],[417,1],[1568,1],[3285,1],[1637,1],[2865,1]]},
+    {name:"كرتونة التوفير — الكبيرة", price:640, items:[[1552,2],[1530,2],[1537,3],[2811,2],[533,1],[2863,1],[2778,2],[2676,1],[417,2],[1568,1],[3285,1],[1637,1],[2865,1],[2264,1]]}
   ];
   var cw = $("cartonsWrap");
   if (cw && !cw.dataset.done) {
     cw.dataset.done = "1"; cw.classList.remove("hidden");
     $("cartonsList").innerHTML = CARTONS.map(function(c, ci){
       var total = 0, lines = c.items.map(function(it){ var p = productById(it[0]); if(!p) return ""; total += p.price * it[1]; return "<li>" + esc(p.name) + (it[1]>1 ? " × " + it[1] : "") + "</li>"; }).join("");
-      return '<div class="carton-card" style="background:#fff;border:2px solid #d4af37;border-radius:14px;padding:.8rem;margin:.6rem 0"><h3 style="margin:.2rem 0">🌙 ' + c.name + '</h3><ul style="margin:.4rem 0;padding-inline-start:1.2rem">' + lines + '</ul><div style="font-weight:bold">الإجمالي: ' + total.toFixed(2) + ' جنيه</div><button type="button" class="big-btn btn-wa" data-carton="' + ci + '" style="margin-top:.5rem">🛒 ضيف الكرتونة للسلة</button></div>';
+      var disc = Math.max(0, total - c.price); return '<div class="carton-card" style="background:#fff;border:2px solid #d4af37;border-radius:14px;padding:.8rem;margin:.6rem 0"><h3 style="margin:.2rem 0">🌙 ' + c.name + '</h3><ul style="margin:.4rem 0;padding-inline-start:1.2rem">' + lines + '</ul><div style="font-weight:bold">الإجمالي: ' + total.toFixed(2) + ' جنيه</div><button type="button" class="big-btn btn-wa" data-carton="' + ci + '" style="margin-top:.5rem">🛒 ضيف الكرتونة للسلة</button></div>';
     }).join("");
     $("cartonsList").querySelectorAll("[data-carton]").forEach(function(btn){ btn.addEventListener("click", function(){
-      CARTONS[+btn.dataset.carton].items.forEach(function(it){ changeQty(it[0], it[1]); });
+      var c = CARTONS[+btn.dataset.carton]; var tot = 0; c.items.forEach(function(it){ var p = productById(it[0]); if (p) tot += p.price * it[1]; changeQty(it[0], it[1]); }); state.cartonDiscount = Math.max(0, Math.round((tot - c.price) * 100) / 100); state.cartonName = c.name; try{ localStorage.setItem('wm_carton_discount', JSON.stringify({amount:state.cartonDiscount, name:c.name})); }catch(e){}
       openCart();
     }); });
   }
@@ -1012,6 +1012,7 @@ function renderCartItems(){
   for (i=0;i<inc.length;i++) inc[i].addEventListener("click", function(){ changeQty(Number(this.getAttribute("data-cinc")), 1); renderCartTotals(); });
   for (i=0;i<dec.length;i++) dec[i].addEventListener("click", function(){ changeQty(Number(this.getAttribute("data-cdec")), -1); renderCartTotals(); });
 }
+function cartonDiscountAmt(){ try{ var v = JSON.parse(localStorage.getItem("wm_carton_discount") || "null"); return v && v.amount > 0 ? Math.min(v.amount, cartSubtotal()) : 0; }catch(e){ return 0; } }
 function renderCartTotals(){
   var box = $("cartTotals"); if (!box) return;
   var sub = cartSubtotal(), del = deliveryFor(sub), s = state.settings || {};
@@ -1023,10 +1024,12 @@ function renderCartTotals(){
   if (loy.orders > 0) progress += '<div class="free-progress">⭐ نقاطك: ' + loy.points + ' نقطة — طلباتك معانا: ' + loy.orders + (loy.orders >= 3 ? " — انت عميل مميز عندنا 👑 طلبك ليه أولوية في التوصيل" : "") + '</div>';
   if (hasVarPrice()) progress += '<div class="free-progress">💲 في أصناف سعرها متغير (خضار وفاكهة) — الإجمالي النهائي يتحدد عند تأكيد الطلب 📞</div>';
   if (hasPreorder()) progress += '<div class="free-progress">📦 في أصناف غير متوفرة هنوفرها لك — هنأكد توفرها وسعرها معاك قبل التوصيل</div>';
+  var cdisc = cartonDiscountAmt();
   box.innerHTML = progress
     + '<div class="t-row"><span>المجموع الفرعي</span><span>'+money(sub)+'</span></div>'
+    + (cdisc > 0 ? '<div class="t-row"><span>🎁 خصم كرتونة رمضان</span><span>- '+money(cdisc)+'</span></div>' : '')
     + '<div class="t-row"><span>التوصيل</span><span>'+(del === 0 ? "مجاني 🎉" : money(del))+'</span></div>'
-    + '<div class="t-row grand"><span>الإجمالي</span><span>'+money(sub + del)+'</span></div>';
+    + '<div class="t-row grand"><span>الإجمالي</span><span>'+money(sub - cdisc + del)+'</span></div>';
 }
 function renderPayOpts(){
   var box = $("payOpts"); if (!box) return;
@@ -1077,6 +1080,7 @@ function checkoutData(){
   var loyNotes = ($("orderNotes").value || "").trim();
   if (loyC.orders >= 2) loyNotes += (loyNotes ? "\n" : "") + "⭐ عميل متكرر (طلب رقم " + (loyC.orders + 1) + ") — أولوية توصيل + هدية صغيرة مع الطلب 🎁";
   if (loyReason) loyNotes += (loyNotes ? "\n" : "") + "🎁 توصيل مجاني ولاء: " + loyReason;
+  if (cartonDiscountAmt() > 0) loyNotes += (loyNotes ? "\n" : "") + "📦 خصم كرتونة رمضان: " + cartonDiscountAmt() + " جنيه — اخصمه من الإجمالي عند التأكيد";
   return { customer_name: name, phone: phone, address: addr, notes: loyNotes, payment_method: state.payment, loyalty_free: loyReason ? 1 : 0, loyalty_points_used: (loyC.points >= 100 && !((loyC.orders + 1) % 5 === 0)) ? 1 : 0,
     client_order_id: 'ord-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
     items: cartEntries().map(function(e){ return { id: e.p.id, qty: e.qty }; }) };
@@ -1139,10 +1143,10 @@ function orderViaWhatsApp(){
   }
   if (!isOpenNow()) lines.push("⏰ الطلب اتعمل برّه مواعيد التوصيل — التوصيل في مواعيد التوصيل (من 12 ظهرًا حتى 7 مساءً)، ممكن تاني يوم.");
   lines.push("—————————");
-  lines.push("المجموع: " + money(sub));
+  lines.push("المجموع: " + money(sub)); if (cartonDiscountAmt() > 0) lines.push("🎁 خصم كرتونة رمضان: - " + money(cartonDiscountAmt()));
   if (hasVarPrice()) lines.push("💲 ملحوظة: في أصناف سعرها متغير يومياً (خضار وفاكهة) — السعر النهائي يتحدد عند تأكيد الطلب.");
   lines.push("التوصيل: " + (del === 0 ? "مجاني" : money(del)));
-  lines.push("الإجمالي: " + money(sub + del));
+  lines.push("الإجمالي: " + money(sub - cartonDiscountAmt() + del));
   if (data.loyalty_free) lines.push("🎁 التوصيل مجاني — مكافأة عميل متكرر ⭐");
   lines.push("💳 الدفع: " + payLabel(data.payment_method));
   lines.push("👤 الاسم: " + data.customer_name);
