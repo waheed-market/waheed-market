@@ -93,19 +93,19 @@
   .sec-title::after{content:"";flex:1;height:2px;background:var(--line);border-radius:2px}
   .offers-title{color:var(--accent)}
   /* 🔥 عروض لا تفوتها — بانر واحد بيتبدل لوحده كل ثانيتين ونص (طلب صاحب المحل 2026-12-21) */
-  .offers-carousel{position:relative;border-radius:18px;overflow:hidden;box-shadow:var(--shadow);border:1.5px solid var(--accent);background:linear-gradient(135deg,var(--accent-soft),var(--surface));min-height:168px;touch-action:pan-y}
-  .offer-slide{position:absolute;inset:0;display:flex;align-items:stretch;opacity:0;pointer-events:none;transform:translateX(-14px);transition:opacity .45s ease,transform .45s ease}
+  .offers-carousel{position:relative;border-radius:18px;overflow:hidden;box-shadow:var(--shadow);border:1.5px solid var(--accent);background:linear-gradient(135deg,var(--accent-soft),var(--surface));min-height:168px;touch-action:pan-y;padding-bottom:1.9rem}
+  .offer-slide{position:absolute;inset:0 0 1.9rem 0;display:flex;align-items:stretch;opacity:0;pointer-events:none;transform:translateX(-14px);transition:opacity .45s ease,transform .45s ease}
   .offer-slide.active{opacity:1;pointer-events:auto;transform:none;position:relative}
   .offer-slide .os-media{flex:0 0 42%;max-width:42%;background:var(--surface2);display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
   .offer-slide .os-media img{width:100%;height:100%;object-fit:cover;display:block}
-  .offer-slide .os-body{flex:1;padding:.85rem .9rem 1.6rem;display:flex;flex-direction:column;gap:.3rem;min-width:0}
+  .offer-slide .os-body{flex:1;padding:.85rem .9rem .8rem;display:flex;flex-direction:column;gap:.3rem;min-width:0}
   .offer-slide .os-tag{font-weight:900;color:var(--accent);font-size:.85rem}
   .offer-slide .os-name{font-weight:900;font-size:1.08rem;line-height:1.4}
   .offer-slide .os-price{display:flex;align-items:baseline;gap:.5rem;flex-wrap:wrap;margin-top:auto}
   .offer-slide .os-price .price-now{font-size:1.35rem}
   .offer-slide .add-row{margin-top:.45rem}
   .offers-dots{position:absolute;bottom:.55rem;inset-inline-start:0;inset-inline-end:0;display:flex;gap:.4rem;justify-content:center;z-index:3}
-  .offers-dots button{width:.62rem;height:.62rem;border-radius:999px;border:none;background:var(--line);padding:0;cursor:pointer;transition:all .3s}
+  .offers-dots button{width:.62rem;height:.62rem;min-height:0;line-height:0;flex:0 0 auto;border-radius:999px;border:none;background:var(--line);padding:0;cursor:pointer;transition:all .3s}
   .offers-dots button.on{background:var(--accent);width:1.5rem}
   @media(min-width:640px){.offers-carousel{min-height:210px}.offer-slide .os-name{font-size:1.3rem}}
 
