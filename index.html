@@ -60,7 +60,7 @@
   .brand{display:flex;align-items:center;gap:.6rem;flex:1;min-width:0}
   .brand img{width:46px;height:46px;border-radius:50%;object-fit:cover;background:#fff;border:2px solid rgba(255,255,255,.65)}
   .brand h1{font-size:1.3rem;margin:0;line-height:1.15;font-weight:900;white-space:nowrap}
-  .brand p{margin:0;font-size:.74rem;opacity:.85;line-height:1.2}
+  .brand p{margin:0;font-size:.74rem;opacity:1;font-weight:700;text-shadow:0 1px 3px rgba(0,0,0,.45);line-height:1.2}
   .top-actions{display:flex;align-items:center;gap:.45rem}
   .login-btn{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:.3rem .7rem;font-size:.8rem;font-weight:700;cursor:pointer;min-height:2.25rem}
   .manager-btn{background:var(--accent);color:#fff;border:none;border-radius:999px;padding:.35rem .8rem;font-size:.85rem;font-weight:800;cursor:pointer;display:flex;align-items:center;gap:.35rem}
@@ -105,7 +105,7 @@
   .offer-slide .os-price .price-now{font-size:1.35rem}
   .offer-slide .add-row{margin-top:.45rem}
   .offers-dots{position:absolute;bottom:.42rem;inset-inline-start:0;inset-inline-end:0;display:flex;gap:.4rem;justify-content:center;z-index:3}
-  .offers-dots button{width:.38rem;height:.38rem;min-height:0;line-height:0;flex:0 0 auto;border-radius:999px;border:none;background:var(--line);padding:0;cursor:pointer;transition:all .3s}
+  .offers-dots button{width:.38rem;height:.38rem;min-height:0;line-height:0;flex:0 0 auto;border-radius:999px;border:none;background:#C9A86A;padding:0;cursor:pointer;transition:all .3s}
   .offers-dots button.on{background:var(--accent);width:.95rem}
   @media(min-width:640px){.offers-carousel{min-height:210px}.offer-slide .os-name{font-size:1.3rem}}
 
@@ -396,7 +396,7 @@ function showOwnerPushBanner(OneSignal) {
       <div id="myOrderWrap" class="hidden"></div><div id="reorderWrap" class="hidden"></div><div id="shareWrap"><button type="button" class="big-btn btn-wa" id="shareStoreBtn" style="margin:.6rem 0">💬 شارك المتجر مع أصحابك على واتساب</button></div><div id="offersWrap" class="hidden">
         <h2 class="sec-title offers-title">🔥 عروض لا تفوتها</h2>
         <div class="offers-carousel" id="offersGrid"></div>
-      </div><div id="bestWrap" class="hidden"><h2 class="sec-title">⭐ الأكثر طلبًا</h2><div class="prod-grid" id="bestGrid"></div></div>
+      </div><div id="bestWrap" class="hidden"><h2 class="sec-title">⭐ الأكثر طلبًا</h2><div class="offers-carousel" id="bestGrid"></div></div>
       <h2 class="sec-title">🛒 اتسوّق حسب القسم</h2>
       <div class="cat-grid" id="catGrid"></div><div id="cartonsWrap" class="hidden"><h2 class="sec-title">📦 كرتونة رمضان</h2><div id="cartonsList"></div></div>
 
@@ -695,7 +695,7 @@ function renderHome(){
   var pool = BEST_POOL.slice();
   for (var bi = pool.length - 1; bi > 0; bi--) { var bj = Math.floor(rng() * (bi + 1)); var bt = pool[bi]; pool[bi] = pool[bj]; pool[bj] = bt; }
   var best = pool.map(productById).filter(function(p){ return p && p.available; }).slice(0, 4);
-  if (best.length) { $("bestWrap").classList.remove("hidden"); $("bestGrid").innerHTML = best.map(productCard).join(""); bindProductCards($("bestGrid")); }
+  if (best.length) { $("bestWrap").classList.remove("hidden"); renderOffersCarousel(best, "bestGrid", "⭐ من الأكثر طلبًا عندنا", "best"); }
   /* 🔁 اطلب تاني + حالة آخر طلب */
   try {
     var lastItems = JSON.parse(localStorage.getItem("wm_last_order") || "[]");
@@ -753,11 +753,12 @@ function renderHome(){
 }
 /* 🔥 بانر العروض المتحرك: صورة واحدة عريضة بتتبدل لوحدها كل ثانيتين ونص بين منتجات العروض الستة اللي بتتغير كل يوم،
    وبتقف مؤقتاً لما العميل يلمسها عشان يعرف يضيف للسلة (طلب صاحب المحل 2026-12-21) */
-function renderOffersCarousel(offers){
-  var box = $("offersGrid");
+function renderOffersCarousel(offers, boxId, tag, ns){
+  boxId = boxId || "offersGrid"; tag = tag || "🔥 عرض ما يتفوتش"; ns = ns || "offers";
+  var box = $(boxId);
   var key = offers.map(function(p){ return p.id; }).join(",");
-  if (window.__offersKey !== key) { window.__offersKey = key; window.__offersIdx = 0; }
-  var idx = Math.min(window.__offersIdx || 0, offers.length - 1);
+  if (window["__"+ns+"Key"] !== key) { window["__"+ns+"Key"] = key; window["__"+ns+"Idx"] = 0; }
+  var idx = Math.min(window["__"+ns+"Idx"] || 0, offers.length - 1);
   box.innerHTML = offers.map(function(p, i){
     var op = offerOldPrice(p);
     var inCart = state.cart[p.id] || 0;
@@ -777,27 +778,27 @@ function renderOffersCarousel(offers){
   }).join("") + '</div>';
   bindProductCards(box);
   function show(n){
-    window.__offersIdx = (n + offers.length) % offers.length;
+    window["__"+ns+"Idx"] = (n + offers.length) % offers.length;
     var slides = box.querySelectorAll(".offer-slide"), dots = box.querySelectorAll("[data-dot]");
-    for (var i=0;i<slides.length;i++) slides[i].classList.toggle("active", i === window.__offersIdx);
-    for (var j=0;j<dots.length;j++) dots[j].classList.toggle("on", j === window.__offersIdx);
+    for (var i=0;i<slides.length;i++) slides[i].classList.toggle("active", i === window["__"+ns+"Idx"]);
+    for (var j=0;j<dots.length;j++) dots[j].classList.toggle("on", j === window["__"+ns+"Idx"]);
   }
   box.querySelectorAll("[data-dot]").forEach(function(d){
-    d.addEventListener("click", function(){ window.__offersPauseUntil = Date.now() + 8000; show(Number(d.getAttribute("data-dot"))); });
+    d.addEventListener("click", function(){ window["__"+ns+"PauseUntil"] = Date.now() + 8000; show(Number(d.getAttribute("data-dot"))); });
   });
   if (!box.dataset.pauseBound) {
     box.dataset.pauseBound = "1";
     ["pointerdown","touchstart"].forEach(function(ev){
-      box.addEventListener(ev, function(){ window.__offersPauseUntil = Date.now() + 8000; }, {passive:true});
+      box.addEventListener(ev, function(){ window["__"+ns+"PauseUntil"] = Date.now() + 8000; }, {passive:true});
     });
   }
-  if (window.__offersTimer) clearInterval(window.__offersTimer);
-  window.__offersTimer = setInterval(function(){
+  if (window["__"+ns+"Timer"]) clearInterval(window["__"+ns+"Timer"]);
+  window["__"+ns+"Timer"] = setInterval(function(){
     if (document.hidden || state.view !== "home") return;
-    if (window.__offersPauseUntil && Date.now() < window.__offersPauseUntil) return;
-    if (!$("offersGrid").querySelector(".offer-slide")) return;
-    show((window.__offersIdx || 0) + 1);
-  }, 2500);
+    if (window["__"+ns+"PauseUntil"] && Date.now() < window["__"+ns+"PauseUntil"]) return;
+    if (!box.querySelector(".offer-slide")) return;
+    show((window["__"+ns+"Idx"] || 0) + 1);
+  }, ns === "best" ? 3400 : 2500);
 }
 function productCard(p){
   var inCart = state.cart[p.id] || 0;
