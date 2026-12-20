@@ -768,7 +768,7 @@ function renderOffersCarousel(offers, boxId, tag, ns){
     return '<article class="offer-slide'+(i===idx?" active":"")+'"><div class="os-media">'
       + (op != null ? '<span class="offer-badge">وفّر '+money(op-Number(p.price))+'</span>' : "")
       + '<img src="'+esc(p.image_url)+'" alt="'+esc(p.name)+'" loading="'+(i===0?"eager":"lazy")+'"></div>'
-      + '<div class="os-body"><div class="os-tag">🔥 عرض ما يتفوتش</div><div class="os-name">'+esc(p.name)+'</div>'
+      + '<div class="os-body"><div class="os-tag">'+tag+'</div><div class="os-name">'+esc(p.name)+'</div>'
       + (p.unit ? '<div class="prod-unit">'+esc(p.unit)+'</div>' : "")
       + '<div class="os-price"><span class="price-now">'+money(p.price)+'</span>'
       + (op != null ? '<span class="price-old">'+money(op)+'</span>' : "") + '</div>'
