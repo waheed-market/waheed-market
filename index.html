@@ -32,17 +32,17 @@
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
 <style>
   :root{
-    --bg:#FFF8EF; --surface:#FFFFFF; --surface2:#FBF1E2; --ink:#2E2118; --muted:#857463;
-    --line:#EFDFC9; --brand:#1E7A3C; --brand-dark:#14532A; --brand-soft:#E4F2E6;
-    --accent:#E8762C; --accent-soft:#FDEBDC; --danger:#C62828; --danger-soft:#FBE7E7;
+    --bg:#FFF6E8; --surface:#FFFFFF; --surface2:#FFEFD8; --ink:#263238; --muted:#6D7C85;
+    --line:#F3D9B8; --brand:#0E9F4E; --brand-dark:#0B6B34; --brand-soft:#DFF7E6;
+    --accent:#F06414; --accent-soft:#FFE7D2; --danger:#C62828; --danger-soft:#FBE7E7;
     --gold:#B97E10; --shadow:0 2px 10px rgba(90,55,10,.08); --shadow-lg:0 10px 34px rgba(60,35,5,.22);
     --radius:14px;
   }
   @media (prefers-color-scheme: dark){
     :root{
-      --bg:#171310; --surface:#241C16; --surface2:#2C231B; --ink:#F6ECDD; --muted:#B7A48D;
-      --line:#3D2F23; --brand:#43A45E; --brand-dark:#2C7A42; --brand-soft:#1E3325;
-      --accent:#F08A3C; --accent-soft:#3D2A18; --danger:#EF7A7A; --danger-soft:#402222;
+      --bg:#0D2019; --surface:#173128; --surface2:#1E3D30; --ink:#F4FFF7; --muted:#A9C6B4;
+      --line:#2A5240; --brand:#2ECC71; --brand-dark:#0B6B34; --brand-soft:#173D2A;
+      --accent:#FF8A3D; --accent-soft:#4A2C14; --danger:#EF7A7A; --danger-soft:#402222;
       --gold:#E5B95C; --shadow:0 2px 10px rgba(0,0,0,.35); --shadow-lg:0 10px 34px rgba(0,0,0,.55);
     }
   }
@@ -109,6 +109,27 @@
   .offers-dots button.on{background:var(--accent);width:.95rem}
   @media(min-width:640px){.offers-carousel{min-height:210px}.offer-slide .os-name{font-size:1.3rem}}
 
+/* 🎨 ألوان حيوية (طلب صاحب المحل 2026-12-21) */
+  body{background:linear-gradient(180deg,var(--bg) 0%,var(--accent-soft) 55%,var(--brand-soft) 100%);background-attachment:fixed}
+  .topbar{background:linear-gradient(90deg,#0B6B34,#12A150 55%,#F06414);border-bottom:3px solid #FFC93C}
+  .sec-title{color:var(--brand-dark)}
+  @media (prefers-color-scheme: dark){.sec-title{color:#7CF2A8}}
+  .sec-title::after{background:linear-gradient(90deg,var(--accent),#FFC93C,var(--brand));height:3px}
+  .cat-card{border-top:6px solid var(--accent)}
+  .cat-card:nth-child(4n+2){border-top-color:#00A8A8}
+  .cat-card:nth-child(4n+3){border-top-color:#E84393}
+  .cat-card:nth-child(4n+4){border-top-color:#FFC93C}
+  .prod-card{border-top:5px solid var(--brand)}
+  .prod-card:nth-child(4n+2){border-top-color:#F06414}
+  .prod-card:nth-child(4n+3){border-top-color:#00A8A8}
+  .prod-card:nth-child(4n+4){border-top-color:#E84393}
+  .add-btn{background:linear-gradient(90deg,#0E9F4E,#12C15F);box-shadow:0 3px 8px rgba(14,159,78,.35)}
+  .offers-carousel{background:linear-gradient(135deg,#FFF3D6,#FFE0EC 60%,#DFF7E6);border:2px solid var(--accent)}
+  @media (prefers-color-scheme: dark){.offers-carousel{background:linear-gradient(135deg,#3D2A10,#3A1E2E 60%,#123524)}}
+  .delivery-banner{background:linear-gradient(135deg,var(--brand-soft),#FFF3D6)}
+  @media (prefers-color-scheme: dark){.delivery-banner{background:linear-gradient(135deg,#173D2A,#3D2A10)}}
+  .subchip.on{background:linear-gradient(90deg,#0E9F4E,#F06414);border-color:transparent}
+  .cat-count{background:var(--accent-soft);color:var(--accent)}
   .cat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:.8rem}
   @media(min-width:640px){.cat-grid{grid-template-columns:repeat(3,1fr)}}
   @media(min-width:960px){.cat-grid{grid-template-columns:repeat(4,1fr)}}
