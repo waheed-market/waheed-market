@@ -356,10 +356,10 @@ function showOwnerPushBanner(OneSignal) {
     <div class="loader" id="homeLoader"><div class="spinner"></div>بنجهّز الكتالوج…</div>
 
     <section id="homeSections" class="hidden">
-      <div id="myOrderWrap" class="hidden"></div><div id="reorderWrap" class="hidden"></div><div id="bestWrap" class="hidden"><h2 class="sec-title">⭐ الأكثر مبيعاً</h2><div class="prod-grid" id="bestGrid"></div></div><div id="shareWrap"><button type="button" class="big-btn btn-wa" id="shareStoreBtn" style="margin:.6rem 0">💬 شارك المتجر مع أصحابك على واتساب</button></div><div id="offersWrap" class="hidden">
+      <div id="myOrderWrap" class="hidden"></div><div id="reorderWrap" class="hidden"></div><div id="shareWrap"><button type="button" class="big-btn btn-wa" id="shareStoreBtn" style="margin:.6rem 0">💬 شارك المتجر مع أصحابك على واتساب</button></div><div id="offersWrap" class="hidden">
         <h2 class="sec-title offers-title">🔥 عروض</h2>
         <div class="prod-grid" id="offersGrid"></div>
-      </div>
+      </div><div id="bestWrap" class="hidden"><h2 class="sec-title">⭐ الأكثر طلبًا</h2><div class="prod-grid" id="bestGrid"></div></div>
       <h2 class="sec-title">🛒 اتسوّق حسب القسم</h2>
       <div class="cat-grid" id="catGrid"></div><div id="cartonsWrap" class="hidden"><h2 class="sec-title">📦 كرتونة رمضان</h2><div id="cartonsList"></div></div>
 
@@ -650,8 +650,8 @@ function renderHome(){
   /* اقتراحات البحث من أسماء المنتجات */
   var dl = $("searchSuggest");
   if (dl && !dl.children.length) dl.innerHTML = shownProducts().slice(0, 800).map(function(p){ return '<option value="'+esc(p.name)+'"></option>'; }).join("");
-  /* ⭐ الأكثر مبيعاً من الطلبات اللي اتسلمت */
-  /* الأكثر مبيعاً: 4 منتجات بس، بتتغير عشوائي كل يوم لحد ما نوصل 200 طلب (قرار صاحب المحل 2026-12-19) */
+  /* ⭐ الأكثر طلبًا بعد قسم العروض (قرار صاحب المحل 2026-12-20) */
+  /* 4 منتجات بس، بتتغير عشوائي كل يوم لحد ما نوصل 200 طلب، وبعدها تتبدل بالأكثر طلبًا من الطلبات الحقيقية (قرار صاحب المحل 2026-12-19) */
   var BEST_POOL = [3317,3275,2709,2834,3267,2384,1942,2831,3268,3270,3280,3290,3300,3310,3320,3330];
   var daySeed = Math.floor(Date.now() / 86400000);
   var rng = mulberry32(daySeed * 7919 + 13);
