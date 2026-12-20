@@ -2,7 +2,7 @@
    Stale-while-revalidate for same-origin GETs of the app shell only.
    Never intercepts POSTs, cross-origin requests, or the OneSignal SDK,
    and never touches push / notificationclick events (OneSignal owns those). */
-var CACHE = 'waheed-market-v3';
+var CACHE = 'waheed-market-v4';
 var SHELL = [
   '/',
  '/index.html', '/catalog.json', '/manifest.json',
