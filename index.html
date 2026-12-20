@@ -93,8 +93,8 @@
   .sec-title::after{content:"";flex:1;height:2px;background:var(--line);border-radius:2px}
   .offers-title{color:var(--accent)}
   /* 🔥 عروض لا تفوتها — بانر واحد بيتبدل لوحده كل ثانيتين ونص (طلب صاحب المحل 2026-12-21) */
-  .offers-carousel{position:relative;border-radius:18px;overflow:hidden;box-shadow:var(--shadow);border:1.5px solid var(--accent);background:linear-gradient(135deg,var(--accent-soft),var(--surface));min-height:168px;touch-action:pan-y;padding-bottom:1.9rem}
-  .offer-slide{position:absolute;inset:0 0 1.9rem 0;display:flex;align-items:stretch;opacity:0;pointer-events:none;transform:translateX(-14px);transition:opacity .45s ease,transform .45s ease}
+  .offers-carousel{position:relative;border-radius:18px;overflow:hidden;box-shadow:var(--shadow);border:1.5px solid var(--accent);background:linear-gradient(135deg,var(--accent-soft),var(--surface));min-height:168px;touch-action:pan-y;padding-bottom:1.35rem}
+  .offer-slide{position:absolute;inset:0 0 1.35rem 0;display:flex;align-items:stretch;opacity:0;pointer-events:none;transform:translateX(-14px);transition:opacity .45s ease,transform .45s ease}
   .offer-slide.active{opacity:1;pointer-events:auto;transform:none;position:relative}
   .offer-slide .os-media{flex:0 0 42%;max-width:42%;background:var(--surface2);display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
   .offer-slide .os-media img{width:100%;height:100%;object-fit:cover;display:block}
@@ -104,9 +104,9 @@
   .offer-slide .os-price{display:flex;align-items:baseline;gap:.5rem;flex-wrap:wrap;margin-top:auto}
   .offer-slide .os-price .price-now{font-size:1.35rem}
   .offer-slide .add-row{margin-top:.45rem}
-  .offers-dots{position:absolute;bottom:.55rem;inset-inline-start:0;inset-inline-end:0;display:flex;gap:.4rem;justify-content:center;z-index:3}
-  .offers-dots button{width:.62rem;height:.62rem;min-height:0;line-height:0;flex:0 0 auto;border-radius:999px;border:none;background:var(--line);padding:0;cursor:pointer;transition:all .3s}
-  .offers-dots button.on{background:var(--accent);width:1.5rem}
+  .offers-dots{position:absolute;bottom:.42rem;inset-inline-start:0;inset-inline-end:0;display:flex;gap:.4rem;justify-content:center;z-index:3}
+  .offers-dots button{width:.38rem;height:.38rem;min-height:0;line-height:0;flex:0 0 auto;border-radius:999px;border:none;background:var(--line);padding:0;cursor:pointer;transition:all .3s}
+  .offers-dots button.on{background:var(--accent);width:.95rem}
   @media(min-width:640px){.offers-carousel{min-height:210px}.offer-slide .os-name{font-size:1.3rem}}
 
   .cat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:.8rem}
@@ -619,7 +619,7 @@ function bySaving(a,b){ return (offerOldPrice(b)-Number(b.price)) - (offerOldPri
 /* 🔥 تدوير العروض كل 3 أيام (قرار صاحب المحل 2026-12-07): أي منتجات متوفرة بصور حقيقية، من أقسام متنوعة، ومش شرط يكون عليها خصم.
    التدوير جوّه التطبيق نفسه: بذرة من التاريخ (بتتغير كل 3 أيام) فكل العملاء يشوفوا نفس المجموعة في نفس الفترة، من غير كرون ولا تعديل في الشيت.
    المنتج اللي عليه خصم حقيقي (سعر قديم في الشيت أو في WEEKLY_OFFERS) بيظهر بالسعر القديم مشطوب + التوفير؛ واللي من غير خصم بيظهر بسعره العادي بس — ممنوع أي خصم مزيف. */
-var OFFERS_ROTATION_DAYS = 3, OFFERS_COUNT = 4;
+var OFFERS_ROTATION_DAYS = 1, OFFERS_COUNT = 6;
 function mulberry32(a){ return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function rotatedOffers(){
   var pool = shownProducts().filter(function(p){
@@ -730,7 +730,7 @@ function renderHome(){
     renderOffersCarousel(offers);
   } else { $("offersWrap").classList.add("hidden"); if (window.__offersTimer) { clearInterval(window.__offersTimer); window.__offersTimer = null; } }
 }
-/* 🔥 بانر العروض المتحرك: صورة واحدة عريضة بتتبدل لوحدها كل ثانيتين ونص بين منتجات العروض الأربعة،
+/* 🔥 بانر العروض المتحرك: صورة واحدة عريضة بتتبدل لوحدها كل ثانيتين ونص بين منتجات العروض الستة اللي بتتغير كل يوم،
    وبتقف مؤقتاً لما العميل يلمسها عشان يعرف يضيف للسلة (طلب صاحب المحل 2026-12-21) */
 function renderOffersCarousel(offers){
   var box = $("offersGrid");
