@@ -605,7 +605,9 @@ var WORK_HOURS = { open: 12, close: 19 };
 function isOpenNow(){ var h = new Date().getHours(); return h >= WORK_HOURS.open && h < WORK_HOURS.close; }
 function updateHoursLine(){ var el = $("hoursLine"); if (!el) return; el.textContent = "🕐 مواعيد التوصيل: من 12 ظهرًا حتى 7 مساءً — تقدر تطلب في أي وقت، وطلبك هيوصلك في مواعيد التوصيل" + (isOpenNow() ? " • التوصيل شغال دلوقتي ✅" : " • لو طلبت دلوقتي هيوصلك تاني يوم في مواعيد التوصيل 📦"); el.classList.toggle("closed", !isOpenNow()); }
 updateHoursLine(); setInterval(updateHoursLine, 60000);
+var HIDE_ALWAYS = { 3345: true }; /* مكرر: «خس كابوتشي قطعة» هي نفس «كابوتشا قطعة» 3324 — قرار صاحب المحل 2026-12-21 إخفاء المكرر من العرض بس، ولسه موجود في المدير */
 function isShownProduct(p){
+  if (HIDE_ALWAYS[p.id]) return false;
   if (!SHOW_ALTO_ONLY) return true;
   if (SHOW_ALWAYS[p.id]) return true;
   if (SHOW_ALL_CATEGORIES[p.category]) return true;
