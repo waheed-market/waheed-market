@@ -92,6 +92,23 @@
   .sec-title{display:flex;align-items:center;gap:.5rem;font-size:1.18rem;font-weight:900;margin:1.3rem 0 .7rem}
   .sec-title::after{content:"";flex:1;height:2px;background:var(--line);border-radius:2px}
   .offers-title{color:var(--accent)}
+  /* 🧺 سلة البيت الأساسية — بطاقة مدمجة مطوية لا تغطي الصفحة الرئيسية */
+  .home-basket{border:2px solid var(--brand);border-radius:18px;background:linear-gradient(135deg,var(--brand-soft),#FFF3D6 60%,#FFE0EC);box-shadow:var(--shadow);padding:.85rem .9rem;margin-top:1.3rem}
+  @media (prefers-color-scheme: dark){.home-basket{background:linear-gradient(135deg,#123524,#3D2A10 60%,#3A1E2E)}}
+  .home-basket h2{margin:0 0 .3rem;font-size:1.18rem;font-weight:900;color:var(--brand-dark)}
+  @media (prefers-color-scheme: dark){.home-basket h2{color:#7CF2A8}}
+  .home-basket .hb-sub{margin:0 0 .7rem;font-size:.95rem;font-weight:700;line-height:1.65;color:var(--ink)}
+  .home-basket .hb-actions{display:flex;gap:.55rem}
+  .home-basket .hb-actions .big-btn{width:auto;font-size:.98rem;padding:.7rem .6rem}
+  .home-basket .hb-add{flex:1.6;background:linear-gradient(90deg,#0E9F4E,#12C15F);color:#fff;box-shadow:0 3px 8px rgba(14,159,78,.35)}
+  .home-basket .hb-toggle{flex:1;background:var(--surface);border:1.5px solid var(--brand);color:var(--brand-dark)}
+  @media (prefers-color-scheme: dark){.home-basket .hb-toggle{color:#7CF2A8}}
+  .home-basket .hb-list{list-style:none;margin:.75rem 0 0;padding:0}
+  .home-basket .hb-list li{display:flex;align-items:center;gap:.6rem;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:.4rem .55rem;margin-bottom:.45rem}
+  .home-basket .hb-list img{width:42px;height:42px;border-radius:9px;object-fit:cover;flex-shrink:0;background:var(--surface2)}
+  .home-basket .hb-name{flex:1;min-width:0;font-weight:800;font-size:.92rem;line-height:1.35}
+  .home-basket .hb-price{font-weight:900;color:var(--brand-dark);white-space:nowrap;font-size:.92rem}
+  @media (prefers-color-scheme: dark){.home-basket .hb-price{color:#7CF2A8}}
   /* 🔥 عروض لا تفوتها — بانر واحد بيتبدل لوحده كل ثانيتين ونص (طلب صاحب المحل 2026-12-21) */
   .offers-carousel{position:relative;border-radius:18px;overflow:hidden;box-shadow:var(--shadow);border:1.5px solid var(--accent);background:linear-gradient(135deg,var(--accent-soft),var(--surface));min-height:168px;touch-action:pan-y;padding-bottom:1.35rem}
   .offer-slide{position:absolute;inset:0 0 1.35rem 0;display:flex;align-items:stretch;opacity:0;pointer-events:none;transform:translateX(-14px);transition:opacity .45s ease,transform .45s ease}
@@ -397,6 +414,7 @@ function showOwnerPushBanner(OneSignal) {
         <h2 class="sec-title offers-title">🔥 عروض لا تفوتها</h2>
         <div class="offers-carousel" id="offersGrid"></div>
       </div><div id="bestWrap" class="hidden"><h2 class="sec-title">⭐ الأكثر طلبًا</h2><div class="offers-carousel" id="bestGrid"></div></div>
+      <div id="homeBasketWrap" class="hidden"></div>
       <h2 class="sec-title">🛒 اتسوّق حسب القسم</h2>
       <div class="cat-grid" id="catGrid"></div><div id="cartonsWrap" class="hidden"><h2 class="sec-title">📦 كرتونة رمضان</h2><div id="cartonsList"></div></div>
 
@@ -722,6 +740,45 @@ function renderHome(){
   } catch(e){}
 
 
+  /* 🧺 سلة البيت الأساسية — أساسيات معتادة تُضاف كلها بضغطة واحدة، والتعديل والحذف من السلة كالمعتاد.
+     الأصناف مختارة من الكتالوج الحي المتاح فعلًا (2026-12-23)؛ البيض والسكر العادي غير متاحين حاليًا فمش موجودين.
+     الأسعار تُقرأ من الكتالوج وقت العرض، وأي صنف يبقى غير متاح يختفي من البطاقة ولا يُضاف. */
+  var HOME_BASKET_IDS = [2856, 2811, 2825, 2676, 2776, 2863, 2889, 2858, 2181, 1986];
+  var hbWrap = $("homeBasketWrap");
+  if (hbWrap) {
+    var hbItems = HOME_BASKET_IDS.map(productById).filter(function(p){ return p && p.available && Number(p.price) > 0; });
+    if (hbItems.length) {
+      var hbTotal = hbItems.reduce(function(sum, p){ return sum + Number(p.price); }, 0);
+      var hbOpen = !!window.__homeBasketOpen;
+      hbWrap.classList.remove("hidden");
+      hbWrap.innerHTML = '<section class="home-basket" aria-label="سلة البيت الأساسية">'
+        + '<h2>🧺 سلة البيت الأساسية</h2>'
+        + '<p class="hb-sub">أساسيات البيت المعتادة (' + hbItems.length + ' أصناف) بضغطة واحدة — وتقدر تعدّل الكميات أو تحذف أي صنف من السلة بعدها.</p>'
+        + '<div class="hb-actions"><button type="button" class="big-btn hb-add" id="homeBasketAdd">🛒 ضيف الكل للسلة (' + money(hbTotal) + ')</button>'
+        + '<button type="button" class="big-btn hb-toggle" id="homeBasketToggle" aria-expanded="' + hbOpen + '">' + (hbOpen ? "🙈 إخفاء الأصناف" : "👀 شوف الأصناف") + '</button></div>'
+        + '<ul class="hb-list' + (hbOpen ? "" : " hidden") + '">' + hbItems.map(function(p){
+            return '<li>' + (p.image_url ? '<img src="' + esc(p.image_url) + '" alt="' + esc(p.name) + '" loading="lazy">' : "")
+              + '<span class="hb-name">' + esc(p.name) + '</span><span class="hb-price">' + money(p.price) + '</span></li>';
+          }).join("") + '</ul></section>';
+      $("homeBasketToggle").addEventListener("click", function(){
+        window.__homeBasketOpen = !window.__homeBasketOpen;
+        renderHome();
+      });
+      $("homeBasketAdd").addEventListener("click", function(){
+        var added = 0;
+        HOME_BASKET_IDS.forEach(function(id){
+          var p = productById(id);
+          if (!p || !p.available || !(Number(p.price) > 0)) return;
+          state.cart[id] = Math.min(20, (state.cart[id] || 0) + 1);
+          added++;
+        });
+        if (!added) { toast("الأصناف دي مش متاحة دلوقتي 🙏"); return; }
+        refreshProductAreas();
+        toast("اتضافت سلة البيت الأساسية للسلة 🧺");
+        openCart();
+      });
+    } else { hbWrap.classList.add("hidden"); hbWrap.innerHTML = ""; }
+  }
   /* 📦 كرتونة رمضان 3 أحجام — السعر مجموع منتجاتها بالظبط (2026-12-19) */
   var CARTONS = [
     {name:"كرتونة الخير — الصغيرة", price:250, items:[[1552,1],[1530,1],[1537,2],[2811,1],[533,1],[544,1],[2778,2],[2676,1],[3285,1]]},
