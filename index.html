@@ -306,6 +306,19 @@
   .btn-prep{background:var(--accent);color:#fff}
   .btn-done{background:var(--brand);color:#fff}
   .btn-cancel{background:var(--surface2);color:var(--danger);border:1.5px solid var(--danger)!important}
+  .st-out_for_delivery{background:#fff3d6;color:#9a6200}
+  .btn-out{background:#f59e0b;color:#fff}
+  .driver-box{border:1.5px dashed var(--line);border-radius:12px;padding:.6rem .7rem;margin-top:.6rem;background:var(--surface2)}
+  .driver-box .db-title{font-weight:900;margin-bottom:.45rem}
+  .driver-row{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center}
+  .driver-row select{flex:1;min-width:150px;padding:.55rem;border-radius:10px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font-weight:800;font-size:.95rem}
+  .driver-row button,.wa-link{border:none;border-radius:10px;padding:.55rem .9rem;font-weight:900;cursor:pointer;min-height:2.7rem;font-size:.92rem;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:.3rem}
+  .btn-assign{background:var(--brand);color:#fff}
+  .wa-link{background:#25d366;color:#fff;flex:1}
+  .wa-link.alt{background:var(--surface);color:var(--brand);border:1.5px solid #25d366}
+  .myorder-actions{display:flex;gap:.45rem;flex-wrap:wrap;margin-top:.5rem}
+  .myorder-actions a{flex:1;text-align:center;border-radius:10px;padding:.55rem;font-weight:900;text-decoration:none;background:#25d366;color:#fff}
+  .myorder-actions a.call{background:var(--brand)}
   .img-preview{width:100%;max-height:170px;object-fit:cover;border-radius:10px;border:1.5px solid var(--line);margin-bottom:.5rem}
   .file-btn{display:inline-flex;align-items:center;gap:.4rem;background:var(--surface2);border:1.5px dashed var(--line);border-radius:10px;padding:.55rem .9rem;font-weight:800;cursor:pointer;min-height:2.75rem}
   .switch-row{display:flex;align-items:center;justify-content:space-between;gap:.6rem;background:var(--surface);border:1.5px solid var(--line);border-radius:12px;padding:.6rem .8rem;margin-bottom:.75rem}
@@ -526,6 +539,7 @@ var state = {
   adminSubcat: null,      // القسم الفرعي المختار في المدير (null = الكل)
   adminSearch: "",
   orders: [], pending: [], assistants: [], assistantsLoaded: false,
+  drivers: [], driversBackendOk: null, editingDriverId: null,
   feedback: [], newFeedbackCount: 0,
   newOrdersCount: 0
 };
@@ -554,6 +568,20 @@ function api(action, params){
         if (err.indexOf("انتهت الجلسة") === 0) { logout(true); }
         var e = new Error(err); e.raw = err; throw e;
       }
+      return j;
+    });
+}
+/* نداء خام من غير تسجيل خروج تلقائي: أكشنات السواقين جديدة، والخلفية القديمة
+   بترجع «انتهت الجلسة» لأي أكشن متعرفوش — فمينفعش api() هنا عشان ميخرجش
+   صاحب المحل من المدير. لو الخلفية لسه قديمة، الواجهة بتقول «بيجهز» وخلاص. */
+function rawApi(action, params, withToken){
+  var body = { action: action };
+  if (params) for (var k in params) body[k] = params[k];
+  if (withToken && state.token) body.token = state.token;
+  return fetch(API_URL, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(body) })
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      if (!j || !j.ok) throw new Error((j && j.error) || "حصلت مشكلة، جرّب تاني");
       return j;
     });
 }
@@ -688,6 +716,58 @@ function rotatedOffers(){
 }
 
 /* ================== واجهة العميل ================== */
+/* ---------- بطاقة آخر طلب العميل: الحالة الحية من الخلفية ----------
+   اسم/رقم السواق يظهروا فقط لو الطلب خرج للتوصيل، ويختفوا بعد التسليم/الإلغاء.
+   التحقق برقم الطلب + تليفون العميل المحفوظ على تليفونه. */
+function myOrderPhone(myOrder){
+  if (myOrder && myOrder.phone) return String(myOrder.phone);
+  try { var c = JSON.parse(localStorage.getItem("wm_customer") || "null"); return c && c.phone ? String(c.phone) : ""; } catch(e){ return ""; }
+}
+function waIntl(phone){
+  var d = String(phone || "").replace(/[^0-9]/g, "");
+  if (d.length === 12 && d.indexOf("20") === 0) return d;
+  if (d.length === 10 && d.charAt(0) === "1") d = "0" + d;
+  if (d.charAt(0) === "0") return "2" + d;
+  return "20" + d;
+}
+function myOrderCardHtml(orderId){
+  var cache = window.__myOrderStatus;
+  var d = (cache && Number(cache.id) === Number(orderId)) ? cache.data : null;
+  if (d && d.status === "out_for_delivery" && d.driver_name) {
+    var msg = "أهلاً، أنا صاحب الطلب #" + orderId + " من وحيد ماركت 🛒";
+    return '<div class="db-main">🛵 طلبك #' + esc(orderId) + ' خرج للتوصيل مع ' + esc(d.driver_name) + '</div>'
+      + '<div class="db-sub">السواق في الطريق ليك 🚴 لو عايز توصله: ' + esc(d.driver_phone || "") + '</div>'
+      + '<div class="myorder-actions"><a class="call" href="tel:' + esc(d.driver_phone || "") + '">📞 اتصال بالسواق</a>'
+      + '<a href="https://wa.me/' + waIntl(d.driver_phone) + '?text=' + encodeURIComponent(msg) + '" target="_blank" rel="noopener">💬 واتساب السواق</a></div>';
+  }
+  if (d && d.status === "delivered") {
+    return '<div class="db-main">✅ طلبك #' + esc(orderId) + ' اتسلّم</div><div class="db-sub">بالهنا والشفا 🙏 شكراً إنك طلبت من وحيد ماركت 🛒</div>';
+  }
+  if (d && d.status === "cancelled") {
+    return '<div class="db-main">🧾 آخر طلب ليك: #' + esc(orderId) + '</div><div class="db-sub">الطلب ده اتلغى. لو عايز تطلب تاني إحنا جاهزين 🛒</div>';
+  }
+  if (d && d.status === "preparing") {
+    return '<div class="db-main">👨‍🍳 طلبك #' + esc(orderId) + ' بيتجهز دلوقتي</div><div class="db-sub">هنوصّله في مواعيد التوصيل (12 ظهرًا – 7 مساءً) 🚴</div>';
+  }
+  return '<div class="db-main">🧾 آخر طلب ليك: #' + esc(orderId) + '</div><div class="db-sub">اتسجل عندنا ✅ هنأكد معاك ونوصّله في مواعيد التوصيل (12 ظهرًا – 7 مساءً) 🚴</div>';
+}
+function refreshMyOrderCard(force){
+  var myOrder = null;
+  try { myOrder = JSON.parse(localStorage.getItem("wm_my_order") || "null"); } catch(e){}
+  if (!myOrder || !myOrder.id) return;
+  var phone = myOrderPhone(myOrder);
+  if (!phone) return;
+  var now = Date.now();
+  if (!force && window.__myOrderFetchAt && now - window.__myOrderFetchAt < 30000) return;
+  if (window.__myOrderFetching) return;
+  window.__myOrderFetching = true; window.__myOrderFetchAt = now;
+  rawApi("getMyOrderStatus", { order_id: myOrder.id, phone: phone }, false).then(function(j){
+    window.__myOrderFetching = false;
+    window.__myOrderStatus = { id: myOrder.id, data: j.data };
+    var card = $("myOrderCard");
+    if (card) card.innerHTML = myOrderCardHtml(myOrder.id);
+  }).catch(function(){ window.__myOrderFetching = false; /* خلفية قديمة أو رقم مش مطابق: البطاقة تفضل زي ما هي */ });
+}
 function renderHome(){
   if (!state.catalog) return;
   $("homeLoader").classList.add("hidden");
@@ -735,7 +815,8 @@ function renderHome(){
     var myOrder = JSON.parse(localStorage.getItem("wm_my_order") || "null");
     if (myOrder && myOrder.id) {
       $("myOrderWrap").classList.remove("hidden");
-      $("myOrderWrap").innerHTML += '<div class="delivery-banner"><div class="db-main">🧾 آخر طلب ليك: #'+myOrder.id+'</div><div class="db-sub">اتسجل عندنا ✅ هنأكد معاك ونوصّله في مواعيد التوصيل (12 ظهرًا – 7 مساءً) 🚴</div></div>';
+      $("myOrderWrap").innerHTML += '<div class="delivery-banner" id="myOrderCard">' + myOrderCardHtml(myOrder.id) + '</div>';
+      refreshMyOrderCard();
     }
   } catch(e){}
 
@@ -1234,7 +1315,7 @@ function placeOrder(){
   var hasPre = hasPreorder();
   var btn = $("placeOrderBtn"); btn.disabled = true; btn.textContent = "بيتبعت الطلب… ⏳";
   api("placeOrder", data).then(function(j){
-    try { localStorage.setItem("wm_my_order", JSON.stringify({ id: j.order_id })); } catch(e){}
+    try { localStorage.setItem("wm_my_order", JSON.stringify({ id: j.order_id, phone: data.phone })); } catch(e){}
     recordLoyalty(cartSubtotal(), data.loyalty_points_used);
     state.cart = {}; refreshProductAreas();
     openModal(sheetHead("تم استلام طلبك ✅") +
@@ -1301,7 +1382,7 @@ function orderViaWhatsApp(){
   function openWa(orderNum){
     if (opened) return; opened = true;
     var msg = lines.slice();
-    if (orderNum) { msg.splice(1, 0, "🔢 رقم الطلب: #" + orderNum); try { localStorage.setItem("wm_my_order", JSON.stringify({ id: orderNum })); } catch(e){} }
+    if (orderNum) { msg.splice(1, 0, "🔢 رقم الطلب: #" + orderNum); try { localStorage.setItem("wm_my_order", JSON.stringify({ id: orderNum, phone: data.phone })); } catch(e){} }
     window.open("https://wa.me/" + wa + "?text=" + encodeURIComponent(msg.join("\n")), "_blank");
     waDone();
   }
@@ -1409,6 +1490,7 @@ function logout(silent){
   state.token = ""; state.role = ""; state.username = "";
   localStorage.removeItem("wm_token"); localStorage.removeItem("wm_role"); localStorage.removeItem("wm_username");
   state.pending = []; state.orders = []; state.newOrdersCount = 0; state.feedback = []; state.newFeedbackCount = 0; state.assistants = []; state.assistantsLoaded = false;
+  state.drivers = []; state.driversBackendOk = null; state.editingDriverId = null;
   exitAdmin();
   updateAuthUI();
   if (!silent) toast("تم تسجيل الخروج 👋");
@@ -1482,7 +1564,7 @@ function enterAdmin(){
   $("pageFooter").classList.add("hidden");
   $("cartBar").classList.add("hidden");
   $("adminView").classList.remove("hidden");
-  if (isOwner() && ["products","categories","orders","feedback","pending","settings"].indexOf(state.adminTab) === -1) state.adminTab = "products";
+  if (isOwner() && ["products","categories","orders","customers","drivers","feedback","pending","settings"].indexOf(state.adminTab) === -1) state.adminTab = "products";
   if (!isOwner() && ["products","categories","mine"].indexOf(state.adminTab) === -1) state.adminTab = "products";
   renderAdmin();
   refreshAdminData();
@@ -1506,6 +1588,9 @@ function refreshAdminData(){
     state.feedback = j.data || [];
     state.newFeedbackCount = state.feedback.filter(function(f){ return f.status === "new"; }).length;
   }).catch(function(){ state.feedback = []; state.newFeedbackCount = 0; }));
+  if (isOwner()) jobs.push(rawApi("getDrivers", {}, true).then(function(j){
+    state.drivers = j.data || []; state.driversBackendOk = true;
+  }).catch(function(){ state.drivers = []; state.driversBackendOk = false; }));
   Promise.all(jobs).then(function(){ if (state.view === "admin") renderAdmin(); })
     .catch(function(){ if (state.view === "admin") renderAdmin(); });
 }
@@ -1517,6 +1602,7 @@ function adminTabs(){
       { id: "categories", label: "🗂️ الأقسام" },
       { id: "orders", label: "🧾 الطلبات الواردة", badge: state.newOrdersCount },
       { id: "customers", label: "👥 العملاء" },
+      { id: "drivers", label: "🛵 السواقين" },
       { id: "feedback", label: "💬 الاقتراحات والشكاوى", badge: state.newFeedbackCount },
       { id: "pending", label: "⏳ الاعتماد", badge: state.pending.filter(function(c){ return c.status === "pending"; }).length },
       { id: "settings", label: "⚙️ الإعدادات" }
@@ -1551,6 +1637,7 @@ function renderAdmin(){
   else if (state.adminTab === "categories") renderAdminCategories(body);
   else if (state.adminTab === "orders" && isOwner()) renderAdminOrders(body);
   else if (state.adminTab === "customers" && isOwner()) renderAdminCustomers(body);
+  else if (state.adminTab === "drivers" && isOwner()) renderAdminDrivers(body);
   else if (state.adminTab === "feedback" && isOwner()) renderAdminFeedback(body);
   else if (state.adminTab === "pending" && isOwner()) renderAdminPending(body, true);
   else if (state.adminTab === "mine") renderAdminPending(body, false);
@@ -1867,7 +1954,7 @@ function pickedKey(oid){ return "wm_picked_" + oid; }
 function getPicked(oid){ try { return JSON.parse(localStorage.getItem(pickedKey(oid)) || "{}"); } catch(e){ return {}; } }
 function setPicked(oid, map){ try { localStorage.setItem(pickedKey(oid), JSON.stringify(map)); } catch(e){} }
 function orderStatusLabel(st){
-  return st === "preparing" ? "قيد التجهيز" : st === "delivered" ? "تم التوصيل" : st === "cancelled" ? "ملغي" : "جديد";
+  return st === "preparing" ? "قيد التجهيز" : st === "out_for_delivery" ? "🛵 خرج للتوصيل" : st === "delivered" ? "تم التوصيل" : st === "cancelled" ? "ملغي" : "جديد";
 }
 /* صورة مصغّرة لصنف في سطر التجهيز — عشان صاحب المحل يشوف صورة المنتج مع الطلب وميتلغبطش بين الأصناف المتشابهة (قرار 2026-11-28) */
 function pickThumb(e){
@@ -1929,12 +2016,135 @@ function renderAdminCustomers(body){
   if (inp) inp.addEventListener("input", function(){ state.customerSearch = this.value; var pos = this.selectionStart; renderAdminCustomers(body); var n = $("custSearch"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } });
 }
 
+/* ---------- تبويب السواقين (المالك بس) + تسوية النهاردة ----------
+   الأدمن المساعد لا يشوف التبويب ده ولا الطلبات أصلاً. */
+function cairoDateStr(iso){
+  if (!iso) return "";
+  try { return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso)); }
+  catch(e){ return String(iso).slice(0, 10); }
+}
+/* تسوية سواق لليوم: طلبات النهاردة (بتوقيت القاهرة) — المسلمة والجارية وكم كاش حصّل.
+   يوم الطلب = يوم خروجه للتوصيل، ولو مخرجش لسه يبقى يوم إنشائه. */
+function driverSettlement(driverId, orders, todayStr){
+  var delivered = 0, running = 0, cash = 0, assigned = 0;
+  (orders || []).forEach(function(o){
+    if (Number(o.driver_id) !== Number(driverId)) return;
+    var day = cairoDateStr(o.out_at || o.created_at);
+    if (day !== todayStr) return;
+    assigned++;
+    if (o.status === "delivered") { delivered++; if (o.payment_method === "cash") cash += Number(o.total) || 0; }
+    else if (o.status === "out_for_delivery") running++;
+  });
+  return { assigned: assigned, delivered: delivered, running: running, cash: cash };
+}
+function renderAdminDrivers(body){
+  if (state.driversBackendOk === false) {
+    body.innerHTML = '<div class="adm-card"><b>🛵 قسم السواقين بيجهز</b>'
+      + '<div class="sub" style="margin-top:.4rem">الخاصية دي محتاجة تحديث الخلفية الأول، وبعدها هتقدر تضيف سواقينك وتعينهم على الطلبات من هنا. المتجر والطلبات شغالين عادي دلوقتي.</div>'
+      + '<div class="adm-actions"><button type="button" class="btn-prep" id="drvRetry">🔄 حاول تاني</button></div></div>';
+    $("drvRetry").addEventListener("click", function(){ refreshAdminData(); });
+    return;
+  }
+  var editing = null;
+  state.drivers.forEach(function(d){ if (Number(d.id) === Number(state.editingDriverId)) editing = d; });
+  var todayStr = cairoDateStr(new Date().toISOString());
+  var html = '<div class="adm-card"><b>' + (editing ? "✏️ تعديل سواق: " + esc(editing.name) : "➕ إضافة سواق جديد") + '</b>'
+    + '<div class="field" style="margin-top:.6rem"><label>اسم السواق</label><input id="drvName" type="text" placeholder="مثال: أحمد" value="' + (editing ? esc(editing.name) : "") + '"></div>'
+    + '<div class="field"><label>رقم تليفونه (واتساب)</label><input id="drvPhone" type="tel" placeholder="01xxxxxxxxx" dir="ltr" style="text-align:right" value="' + (editing ? esc(editing.phone) : "") + '"></div>'
+    + '<div class="adm-actions"><button type="button" class="btn-done" id="drvSave">' + (editing ? "💾 حفظ التعديل" : "➕ ضيف السواق") + '</button>'
+    + (editing ? '<button type="button" class="btn-cancel" id="drvCancelEdit">إلغاء التعديل</button>' : "") + '</div></div>';
+  if (!state.drivers.length) {
+    html += '<div class="empty-msg">لسه مضفتش سواقين 🛵 ضيف أول سواق من فوق، وبعدها عيّنه على أي طلب من تبويب الطلبات.</div>';
+  } else {
+    html += '<h2 class="sec-title">🛵 سواقينك (' + state.drivers.length + ') — تسوية النهاردة</h2>' + state.drivers.map(function(d){
+      var s = driverSettlement(d.id, state.orders, todayStr);
+      return '<div class="adm-card"><div class="adm-row"><div class="adm-info"><b>🛵 ' + esc(d.name) + '</b>'
+        + (d.is_active ? ' <span class="status-pill st-delivered">مفعّل ✅</span>' : ' <span class="status-pill st-cancelled">موقوف ⏸️</span>')
+        + '<div class="sub">📞 <a href="tel:' + esc(d.phone) + '" style="color:inherit">' + esc(d.phone) + '</a> — <a href="https://wa.me/' + waIntl(d.phone) + '" target="_blank" rel="noopener">واتساب 💬</a></div>'
+        + '<div class="sub">🧾 النهاردة: سلّم ' + s.delivered + ' طلب — معاه دلوقتي ' + s.running + ' طلب خارج — 💵 حصّل كاش ' + money(s.cash) + '</div></div></div>'
+        + '<div class="adm-actions">'
+        + '<button type="button" class="' + (d.is_active ? "btn-cancel" : "btn-done") + '" data-drvtoggle="' + d.id + '">' + (d.is_active ? "⏸️ إيقاف" : "✅ تفعيل") + '</button>'
+        + '<button type="button" class="btn-prep" data-drvedit="' + d.id + '">✏️ تعديل</button>'
+        + '<button type="button" class="btn-cancel" data-drvdel="' + d.id + '">🗑️ حذف</button>'
+        + '</div></div>';
+    }).join("");
+  }
+  body.innerHTML = html;
+  $("drvSave").addEventListener("click", function(){
+    var name = ($("drvName").value || "").trim(), phone = ($("drvPhone").value || "").trim().replace(/[^0-9]/g, "");
+    if (!name) { toast("اكتب اسم السواق 🙏"); return; }
+    if (!/^01[0-9]{9}$/.test(phone)) { toast("رقم التليفون لازم يكون 11 رقم ويبدأ بـ 01 🙏"); return; }
+    this.disabled = true;
+    var act = editing ? "updateDriver" : "addDriver";
+    var params = editing ? { id: editing.id, name: name, phone: phone } : { name: name, phone: phone };
+    rawApi(act, params, true).then(function(){
+      state.editingDriverId = null;
+      toast(editing ? "اتعدل السواق ✅" : "اتضاف السواق 🛵");
+      refreshAdminData();
+    }).catch(function(e){ toast("⚠️ " + e.message); refreshAdminData(); });
+  });
+  var cancelBtn = $("drvCancelEdit");
+  if (cancelBtn) cancelBtn.addEventListener("click", function(){ state.editingDriverId = null; renderAdminDrivers(body); });
+  var i, btns;
+  btns = body.querySelectorAll("[data-drvedit]");
+  for (i = 0; i < btns.length; i++) btns[i].addEventListener("click", function(){
+    state.editingDriverId = Number(this.getAttribute("data-drvedit"));
+    renderAdminDrivers(body); window.scrollTo({ top: 0 });
+  });
+  btns = body.querySelectorAll("[data-drvtoggle]");
+  for (i = 0; i < btns.length; i++) btns[i].addEventListener("click", function(){
+    var id = Number(this.getAttribute("data-drvtoggle"));
+    var d = state.drivers.filter(function(x){ return Number(x.id) === id; })[0];
+    this.disabled = true;
+    rawApi("setDriverActive", { id: id, is_active: !(d && d.is_active) }, true).then(function(){
+      toast(d && d.is_active ? "اتوقف السواق ⏸️" : "اتفعّل السواق ✅");
+      refreshAdminData();
+    }).catch(function(e){ toast("⚠️ " + e.message); refreshAdminData(); });
+  });
+  btns = body.querySelectorAll("[data-drvdel]");
+  for (i = 0; i < btns.length; i++) btns[i].addEventListener("click", function(){
+    var id = Number(this.getAttribute("data-drvdel"));
+    var d = state.drivers.filter(function(x){ return Number(x.id) === id; })[0];
+    confirmBox("تحذف السواق «" + (d ? d.name : "") + "» خالص؟ الطلبات القديمة اللي سلّمها هتفضل مسجلة باسمه في التسوية.", "🗑️ أيوه احذف", function(){
+      rawApi("deleteDriver", { id: id }, true).then(function(){
+        if (Number(state.editingDriverId) === id) state.editingDriverId = null;
+        toast("اتحذف السواق 🗑️"); refreshAdminData();
+      }).catch(function(e){ toast("⚠️ " + e.message); refreshAdminData(); });
+    });
+  });
+}
+/* رسائل واتساب السواق والعميل — زرار يضغطه صاحب المحل، مفيش إرسال تلقائي.
+   ممنوع ذكر أي عمل توصيل خارجي؛ تأكيد الطلب دايمًا من التطبيق أو رقم المتجر. */
+function driverWaMsg(o){
+  var items = [];
+  try { items = JSON.parse(o.items || "[]"); } catch(e){}
+  var addr = String(o.address || "");
+  var maps = addr.match(/https:\/\/www\.google\.com\/maps\?q=[0-9.,-]+/);
+  var addrText = addr.replace(/\n?📍 الموقع على خرائط جوجل: https:\/\/www\.google\.com\/maps\?q=[0-9.,-]+/g, "").trim();
+  var lines = ["🛵 طلب توصيل #" + o.id + " من وحيد ماركت", "—————————",
+    "👤 العميل: " + (o.customer_name || ""), "📞 تليفونه: " + (o.phone || ""), "📍 العنوان: " + addrText];
+  if (maps) lines.push("🗺️ رابط الموقع: " + maps[0]);
+  if (o.notes) lines.push("📝 ملاحظات: " + o.notes);
+  lines.push("—————————", "🧺 الأصناف:");
+  items.forEach(function(it, i){ lines.push((i + 1) + ") " + it.name + " × " + it.qty); });
+  lines.push("—————————");
+  if (o.payment_method === "cash") lines.push("💵 التحصيل كاش عند الاستلام: " + money(o.total));
+  else lines.push("✅ مدفوع إلكترونيًا (" + payLabel(o.payment_method) + ") — متحصّلش فلوس من العميل");
+  return lines.join("\n");
+}
+function customerWaMsg(o){
+  return "أهلاً " + (o.customer_name || "") + " 👋\n"
+    + "طلبك #" + o.id + " من وحيد ماركت خرج للتوصيل مع السواق " + (o.driver_name || "") + " 🛵 وده رقمه: " + (o.driver_phone || "") + "\n"
+    + "كلّمه عشان التوصيل بس، ولتأكيد الطلب أو أي تعديل عليه كلّمنا من التطبيق أو على رقم المتجر 01018825854.\n"
+    + "شكراً إنك طلبت من وحيد ماركت 🛒";
+}
 function renderAdminOrders(body){
   if (!state.orders.length) { body.innerHTML = '<div class="empty-msg">مفيش طلبات واردة لسه 📭</div>'; return; }
   /* الطلبات اللي اتسلمت لوحدها: فلتر فوق القائمة، والافتراضي الطلبات الجارية */
   var f = state.ordersFilter || "active";
   function cnt(fn){ return state.orders.filter(fn).length; }
-  var chips = [["active","🧾 الطلبات الجارية",cnt(function(o){return o.status==="new"||o.status==="preparing";})],
+  var chips = [["active","🧾 الطلبات الجارية",cnt(function(o){return o.status==="new"||o.status==="preparing"||o.status==="out_for_delivery";})],
+               ["out_for_delivery","🛵 خرج للتوصيل",cnt(function(o){return o.status==="out_for_delivery";})],
                ["delivered","✅ طلبات تم تسليمها",cnt(function(o){return o.status==="delivered";})],
                ["cancelled","ملغية",cnt(function(o){return o.status==="cancelled";})],
                ["all","الكل",state.orders.length]];
@@ -1942,7 +2152,7 @@ function renderAdminOrders(body){
     return '<button type="button" data-ofilter="'+c[0]+'" style="border:1.5px solid var(--line);border-radius:999px;padding:.35rem .8rem;font-weight:900;cursor:pointer;background:'+(f===c[0]?'var(--brand)':'transparent')+';color:'+(f===c[0]?'#fff':'inherit')+'">'+c[1]+' ('+c[2]+')</button>';
   }).join("") + '</div>';
   var shown = state.orders.filter(function(o){
-    return f==="all" ? true : f==="active" ? (o.status==="new"||o.status==="preparing") : o.status===f;
+    return f==="all" ? true : f==="active" ? (o.status==="new"||o.status==="preparing"||o.status==="out_for_delivery") : o.status===f;
   });
   if (!shown.length) { body.innerHTML = chipsHtml + '<div class="empty-msg">مفيش طلبات في القسم ده 📭</div>'; bindOrderFilter(body); return; }
   body.innerHTML = chipsHtml + shown.map(function(o){
@@ -1986,7 +2196,39 @@ function renderAdminOrders(body){
     try { when = new Date(o.created_at).toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" }); } catch(e){ when = String(o.created_at||""); }
     var actions = "";
     if (o.status === "new") actions = '<div class="adm-actions"><button type="button" class="btn-prep" data-st="preparing" data-oid="'+o.id+'">👨‍🍳 بدء التجهيز</button><button type="button" class="btn-cancel" data-st="cancelled" data-oid="'+o.id+'">إلغاء الطلب</button></div>';
-    else if (o.status === "preparing") actions = '<div class="adm-actions"><button type="button" class="btn-done" data-st="delivered" data-oid="'+o.id+'">✅ تم التوصيل</button><button type="button" class="btn-cancel" data-st="cancelled" data-oid="'+o.id+'">إلغاء الطلب</button></div>';
+    else if (o.status === "preparing") actions = '<div class="adm-actions">'
+      + (o.driver_name ? '<button type="button" class="btn-out" data-st="out_for_delivery" data-oid="'+o.id+'">🛵 خرج للتوصيل مع '+esc(o.driver_name)+'</button>' : "")
+      + '<button type="button" class="btn-done" data-st="delivered" data-oid="'+o.id+'">✅ تم التوصيل</button><button type="button" class="btn-cancel" data-st="cancelled" data-oid="'+o.id+'">إلغاء الطلب</button></div>';
+    else if (o.status === "out_for_delivery") actions = '<div class="adm-actions"><button type="button" class="btn-done" data-st="delivered" data-oid="'+o.id+'">✅ تم التوصيل</button><button type="button" class="btn-cancel" data-st="cancelled" data-oid="'+o.id+'">إلغاء الطلب</button></div>';
+    /* صندوق السواق: تعيين من المفعّلين + زرارا واتساب (للسواق عند التعيين، وللعميل بعد الخروج) */
+    var driverBox = "";
+    if (o.status !== "delivered" && o.status !== "cancelled") {
+      var activeDrivers = state.drivers.filter(function(d){ return d.is_active; });
+      driverBox = '<div class="driver-box"><div class="db-title">🛵 السواق: '
+        + (o.driver_name ? esc(o.driver_name) + ' — ' + esc(o.driver_phone || "") : "لسه متعيّنش") + '</div>';
+      if (state.driversBackendOk === false) {
+        driverBox += '<div class="sub">قسم السواقين بيجهز — هيشتغل بعد تحديث الخلفية.</div>';
+      } else if (o.status !== "out_for_delivery") {
+        if (activeDrivers.length) {
+          driverBox += '<div class="driver-row"><select id="drvSel-' + o.id + '" aria-label="اختر سواق">'
+            + activeDrivers.map(function(d){ return '<option value="' + d.id + '"' + (Number(o.driver_id) === Number(d.id) ? " selected" : "") + '>' + esc(d.name) + ' — ' + esc(d.phone) + '</option>'; }).join("")
+            + '</select><button type="button" class="btn-assign" data-assign="' + o.id + '">عيّن سواق</button></div>';
+        } else {
+          driverBox += '<div class="sub">مفيش سواقين مفعّلين — ضيف سواق من تبويب «🛵 السواقين» الأول.</div>';
+        }
+      }
+      if (o.driver_name && o.driver_phone) {
+        driverBox += '<div class="driver-row" style="margin-top:.5rem">'
+          + '<a class="wa-link" href="https://wa.me/' + waIntl(o.driver_phone) + '?text=' + encodeURIComponent(driverWaMsg(o)) + '" target="_blank" rel="noopener">💬 ابعت الطلب للسواق واتساب</a>'
+          + (o.status === "out_for_delivery"
+              ? '<a class="wa-link alt" href="https://wa.me/' + waIntl(o.phone) + '?text=' + encodeURIComponent(customerWaMsg(o)) + '" target="_blank" rel="noopener">💬 بلّغ العميل واتساب</a>'
+              : "")
+          + '</div>';
+      }
+      driverBox += '</div>';
+    } else if (o.driver_name) {
+      driverBox = '<div class="driver-box"><div class="db-title">🛵 السواق اللي وصّله: ' + esc(o.driver_name) + ' — ' + esc(o.driver_phone || "") + '</div></div>';
+    }
     return '<div class="adm-card"><div class="adm-row"><div class="adm-info"><b>طلب #'+o.id+' — '+esc(o.customer_name)+'</b>' + (o.source === 'whatsapp' ? ' <span class="src-badge">💬 واتساب</span>' : '')
       + '<div class="sub">📞 <a href="tel:'+esc(o.phone)+'" style="color:inherit">'+esc(o.phone)+'</a> • '+esc(when)+'</div>'
       + '<div class="sub">📍 '+esc(o.address)+'</div>'
@@ -1994,7 +2236,7 @@ function renderAdminOrders(body){
       + '<div class="sub">💳 '+esc(payLabel(o.payment_method))+'</div></div>'
       + '<span class="status-pill st-'+esc(o.status)+'">'+orderStatusLabel(o.status)+'</span></div>'
       + '<div class="order-items">' + prog + itemsHtml + '<div style="border-top:1.5px dashed var(--line);margin-top:.3rem;padding-top:.35rem"><span>الإجمالي (شامل التوصيل)</span><span>'+money(o.total)+'</span></div></div>'
-      + actions + '</div>';
+      + driverBox + actions + '</div>';
   }).join("");
   bindOrderFilter(body);
   var picks = body.querySelectorAll(".pick-item");
@@ -2019,7 +2261,18 @@ function renderAdminOrders(body){
     this.disabled = true;
     api("setOrderStatus", { id: id, status: st }).then(function(){
       if (st === "delivered" || st === "cancelled") { try { localStorage.removeItem(pickedKey(id)); } catch(e){} }
-      toast(st === "delivered" ? "تم توصيل الطلب ✅" : st === "cancelled" ? "اتلغى الطلب" : "الطلب بقى قيد التجهيز 👨‍🍳");
+      toast(st === "delivered" ? "تم توصيل الطلب ✅" : st === "cancelled" ? "اتلغى الطلب" : st === "out_for_delivery" ? "الطلب خرج للتوصيل 🛵 بلّغ العميل من زرار الواتساب" : "الطلب بقى قيد التجهيز 👨‍🍳");
+      refreshAdminData();
+    }).catch(function(e){ toast("⚠️ " + e.message); refreshAdminData(); });
+  });
+  var assignBtns = body.querySelectorAll("[data-assign]");
+  for (var ai=0;ai<assignBtns.length;ai++) assignBtns[ai].addEventListener("click", function(){
+    var oid = Number(this.getAttribute("data-assign"));
+    var sel = $("drvSel-" + oid);
+    if (!sel || !sel.value) { toast("اختار سواق الأول 🙏"); return; }
+    this.disabled = true;
+    rawApi("assignDriver", { id: oid, driver_id: Number(sel.value) }, true).then(function(j){
+      toast("اتعيّن السواق " + ((j.data && j.data.name) || "") + " على الطلب 🛵");
       refreshAdminData();
     }).catch(function(e){ toast("⚠️ " + e.message); refreshAdminData(); });
   });
@@ -2247,6 +2500,8 @@ loadCatalog().catch(function(e){
 if (isLoggedIn()) {
   api("listPendingChanges").then(function(j){ state.pending = j.data || []; updatePendingPill(); }).catch(function(){});
 }
+/* بطاقة آخر طلب تتحدث لوحدها كل دقيقة عشان العميل يشوف «خرج للتوصيل» من غير ما يعمل تحديث */
+setInterval(function(){ if (!document.hidden) refreshMyOrderCard(); }, 60000);
 </script>
 <div id="newYearSplash" style="position:fixed;inset:0;z-index:9999;background:#08080a;display:flex;align-items:center;justify-content:center;transition:opacity .6s"><img fetchpriority="high" src="images/newyear2027.jpg" alt="وحيد ماركت يهنئكم بالعام الجديد" style="max-width:100%;max-height:100%;object-fit:contain"></div>
 <script>var _today=new Date().toDateString();var _seen=null;try{_seen=localStorage.getItem("wm_ny_seen");}catch(e){}
