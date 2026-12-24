@@ -2,7 +2,10 @@
 // Database: Google Sheet "وحيد ماركت - قاعدة البيانات"
 // Client calls: POST JSON with Content-Type: text/plain (simple request, no preflight)
 // Body: {action, token, ...params}  ->  {ok:true, ...} or {ok:false, error:"..."}
-// Version 8 (2026-12-06 — جاهز للنشر كإصدار جديد، لم يُنشر بعد): أكشنات submitFeedback / getFeedback / setFeedbackStatus + تبويب Feedback (ترقيم مسلسل للاقتراحات والشكاوى).
+// Version 10 (2026-12-24): سواقين الدليفري — تبويب Drivers + أعمدة driver_id/driver_name/driver_phone/out_at
+// في نهاية Orders، حالة out_for_delivery، أكشنات getDrivers/addDriver/updateDriver/deleteDriver/
+// setDriverActive/assignDriver (للمالك بس)، وأكشن عام آمن getMyOrderStatus (رقم الطلب + تليفون العميل؛
+// اسم/رقم السواق يظهر فقط أثناء out_for_delivery). v9 كان loyalty_free في placeOrder.
 
 var SPREADSHEET_ID = '1C18HwwZRLJeYhsIznHmz76ChhhpodXfjtVYO1-idjnI';
 
@@ -130,7 +133,7 @@ function settingsMap_() {
     store_name: m.store_name || 'وحيد ماركت',
     whatsapp: String(m.whatsapp || ''),
     delivery_fee: num_(m.delivery_fee, 30),
-    free_delivery_threshold: num_(m.free_delivery_threshold, 500),
+    free_delivery_threshold: num_(m.free_delivery_threshold, 1000),
     vodafone_cash_number: String(m.vodafone_cash_number || ''),
     instapay_number: String(m.instapay_number || '')
   };
@@ -147,6 +150,38 @@ function nextId_(name) {
   return max + 1;
 }
 function lock_() { var l = LockService.getScriptLock(); l.tryLock(15000); return l; }
+
+// ---------- سواقين الدليفري (2026-12-24) ----------
+// تبويب Drivers: id,name,phone,is_active,created_at — أي عدد، المالك بس يديرهم.
+// الطلب بيحتفظ بنسخة من اسم/رقم السواق (snapshot) عشان التسوية تفضل صح حتى لو السواق اتعدل/اتحذف بعدين.
+function ensureDriversSheet_() {
+  var sh = sheet_('Drivers');
+  if (!sh) {
+    sh = ss_().insertSheet('Drivers');
+    sh.appendRow(['id', 'name', 'phone', 'is_active', 'created_at']);
+  }
+  return sh;
+}
+function ensureOrderDriverCols_() {
+  var sh = sheet_('Orders');
+  var head = sh.getRange(1, 13, 1, 4).getValues()[0];
+  var want = ['driver_id', 'driver_name', 'driver_phone', 'out_at'];
+  var missing = false;
+  for (var i = 0; i < 4; i++) if (String(head[i] || '') !== want[i]) missing = true;
+  if (missing) sh.getRange(1, 13, 1, 4).setValues([want]);
+  return sh;
+}
+// تطبيع رقم مصري: 01xxxxxxxxx (الشيت ممكن يخزن الرقم من غير الصفر الأول)
+function normPhone_(v) {
+  var d = String(v == null ? '' : v).replace(/[^0-9]/g, '');
+  if (d.length === 12 && d.indexOf('20') === 0) d = d.slice(2);
+  if (d.length === 10 && d.charAt(0) === '1') d = '0' + d;
+  return d;
+}
+function validDriverPhone_(v) { return /^01[0-9]{9}$/.test(normPhone_(v)); }
+function driverView_(d) {
+  return { id: num_(d.id), name: String(d.name || ''), phone: normPhone_(d.phone), is_active: bool_(d.is_active), created_at: d.created_at || '' };
+}
 
 // ---------- catalog mutations (applied directly, owner only) ----------
 function applyAddProduct_(d) {
@@ -279,7 +314,7 @@ function doPost(e) {
         subtotal += num_(p.price) * qty;
         cleanItems.push({ id: num_(p.id), name: String(p.name), price: num_(p.price), qty: qty, preorder: !bool_(p.available) });
       }
-      var delivery = subtotal >= settings.free_delivery_threshold ? 0 : settings.delivery_fee;
+      var delivery = (subtotal >= settings.free_delivery_threshold || body.loyalty_free) ? 0 : settings.delivery_fee; // loyalty_free: مكافأة عميل متكرر من التطبيق (2026-12-18)
       var total = subtotal + delivery;
       var source = (body.source === 'whatsapp') ? 'whatsapp' : 'app';
       var clientKey = String(body.client_order_id || '');
@@ -294,7 +329,8 @@ function doPost(e) {
         }
       }
       var orderId = nextId_('Orders');
-      sheet_('Orders').appendRow([orderId, body.customer_name, String(body.phone), body.address, body.notes || '', body.payment_method || 'cash', JSON.stringify(cleanItems), total, 'new', now_(), source, clientKey]);
+      ensureOrderDriverCols_();
+      sheet_('Orders').appendRow([orderId, body.customer_name, String(body.phone), body.address, body.notes || '', body.payment_method || 'cash', JSON.stringify(cleanItems), total, 'new', now_(), source, clientKey, '', '', '', '']);
       notifyOwnerNewOrder_(orderId, total, cleanItems.length, body.customer_name, String(body.phone));
       return json_({ ok: true, order_id: orderId, total: total, delivery: delivery });
     }
@@ -325,6 +361,29 @@ function doPost(e) {
       return json_({ ok: true, feedback_id: fid });
     }
 
+    // ---- public: حالة طلب العميل (بطاقة آخر طلب) ----
+    // تحقق برقم الطلب + رقم تليفون العميل معًا. يرجع الحالة فقط، واسم/رقم السواق
+    // فقط لو الطلب خرج للتوصيل فعلاً — لا عنوان ولا أصناف ولا مبلغ. رقم غلط = رفض عام
+    // من غير ما نكشف الطلب موجود ولا لأ.
+    if (action === 'getMyOrderStatus') {
+      var myId = String(body.order_id == null ? '' : body.order_id).trim();
+      var myPhone = normPhone_(body.phone);
+      if (!/^\d+$/.test(myId) || !/^01[0-9]{9}$/.test(myPhone)) {
+        return json_({ ok: false, error: 'رقم الطلب أو التليفون مش صح' });
+      }
+      var myOrd = findRowById_('Orders', num_(myId));
+      if (!myOrd || normPhone_(myOrd.phone) !== myPhone) {
+        return json_({ ok: false, error: 'رقم الطلب أو التليفون مش صح' });
+      }
+      var myStatus = String(myOrd.status || 'new');
+      var myData = { order_id: num_(myOrd.id), status: myStatus, driver_name: null, driver_phone: null };
+      if (myStatus === 'out_for_delivery' && myOrd.driver_name) {
+        myData.driver_name = String(myOrd.driver_name);
+        myData.driver_phone = normPhone_(myOrd.driver_phone);
+      }
+      return json_({ ok: true, data: myData });
+    }
+
     // ---- authed actions ----
     var me = auth_(body.token);
     if (!me) return json_({ ok: false, error: 'انتهت الجلسة، ادخل تاني' });
@@ -333,7 +392,10 @@ function doPost(e) {
     if (action === 'getOrders') {
       if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
       var orders = rows_('Orders').map(function (o) {
-        return { id: num_(o.id), customer_name: o.customer_name, phone: o.phone, address: o.address, notes: o.notes, payment_method: o.payment_method, source: o.source || 'app', items: o.items, total: num_(o.total), status: o.status, created_at: o.created_at };
+        return { id: num_(o.id), customer_name: o.customer_name, phone: o.phone, address: o.address, notes: o.notes, payment_method: o.payment_method, source: o.source || 'app', items: o.items, total: num_(o.total), status: o.status, created_at: o.created_at,
+          driver_id: (o.driver_id === '' || o.driver_id == null) ? null : num_(o.driver_id),
+          driver_name: o.driver_name ? String(o.driver_name) : '', driver_phone: o.driver_phone ? normPhone_(o.driver_phone) : '',
+          out_at: o.out_at || '' };
       }).reverse();
       return json_({ ok: true, data: orders });
     }
@@ -341,9 +403,85 @@ function doPost(e) {
       if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
       var ord = findRowById_('Orders', body.id);
       if (!ord) return json_({ ok: false, error: 'الطلب مش موجود' });
+      var allowedSt = ['new', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'];
+      if (allowedSt.indexOf(String(body.status)) === -1) return json_({ ok: false, error: 'حالة طلب مش صح' });
+      if (body.status === 'out_for_delivery' && !ord.driver_name) {
+        return json_({ ok: false, error: 'عيّن سواق للطلب الأول قبل ما يخرج للتوصيل' });
+      }
       lock = lock_();
+      ensureOrderDriverCols_();
       sheet_('Orders').getRange(ord._row, 9).setValue(body.status);
+      if (body.status === 'out_for_delivery') sheet_('Orders').getRange(ord._row, 16).setValue(now_());
       return json_({ ok: true });
+    }
+    // ---- سواقين الدليفري: المالك بس، الأدمن المساعد لا يشوفهم ولا الطلبات ----
+    if (action === 'getDrivers') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      ensureDriversSheet_();
+      return json_({ ok: true, data: rows_('Drivers').map(driverView_) });
+    }
+    if (action === 'addDriver' || action === 'updateDriver') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      var drvName = String(body.name || '').trim().slice(0, 80);
+      var drvPhone = normPhone_(body.phone);
+      if (!drvName) return json_({ ok: false, error: 'اكتب اسم السواق' });
+      if (!validDriverPhone_(drvPhone)) return json_({ ok: false, error: 'رقم تليفون السواق لازم يكون 11 رقم ويبدأ بـ 01' });
+      lock = lock_();
+      ensureDriversSheet_();
+      var dupDrv = rows_('Drivers').filter(function (d) {
+        return normPhone_(d.phone) === drvPhone && (action === 'addDriver' || num_(d.id) !== num_(body.id));
+      })[0];
+      if (dupDrv) return json_({ ok: false, error: 'الرقم ده متسجل لسواق تاني: ' + String(dupDrv.name || '') });
+      if (action === 'addDriver') {
+        var newDrvId = nextId_('Drivers');
+        sheet_('Drivers').appendRow([newDrvId, drvName, drvPhone, true, now_()]);
+        return json_({ ok: true, data: { id: newDrvId, name: drvName, phone: drvPhone, is_active: true } });
+      }
+      var drvRow = findRowById_('Drivers', body.id);
+      if (!drvRow) return json_({ ok: false, error: 'السواق مش موجود' });
+      sheet_('Drivers').getRange(drvRow._row, 2, 1, 2).setValues([[drvName, drvPhone]]);
+      return json_({ ok: true, data: { id: num_(body.id), name: drvName, phone: drvPhone, is_active: bool_(drvRow.is_active) } });
+    }
+    if (action === 'setDriverActive') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      var drvRow2 = findRowById_('Drivers', body.id);
+      if (!drvRow2) return json_({ ok: false, error: 'السواق مش موجود' });
+      lock = lock_();
+      sheet_('Drivers').getRange(drvRow2._row, 4).setValue(body.is_active ? true : false);
+      return json_({ ok: true });
+    }
+    if (action === 'deleteDriver') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      var drvRow3 = findRowById_('Drivers', body.id);
+      if (!drvRow3) return json_({ ok: false, error: 'السواق مش موجود' });
+      var busy = rows_('Orders').some(function (o) {
+        return num_(o.driver_id) === num_(body.id) && String(o.status) === 'out_for_delivery';
+      });
+      if (busy) return json_({ ok: false, error: 'السواق ده معاه طلب خارج للتوصيل دلوقتي، استنى لما يسلّم أو وقّفه بدل الحذف' });
+      lock = lock_();
+      sheet_('Drivers').deleteRow(drvRow3._row);
+      return json_({ ok: true });
+    }
+    if (action === 'assignDriver') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      var ordA = findRowById_('Orders', body.id);
+      if (!ordA) return json_({ ok: false, error: 'الطلب مش موجود' });
+      if (['delivered', 'cancelled'].indexOf(String(ordA.status)) !== -1) {
+        return json_({ ok: false, error: 'الطلب ده خلص خلاص، مينفعش تعيّن له سواق' });
+      }
+      lock = lock_();
+      ensureOrderDriverCols_();
+      if (!body.driver_id) {
+        if (String(ordA.status) === 'out_for_delivery') return json_({ ok: false, error: 'الطلب خرج للتوصيل خلاص، مينفعش تشيل السواق' });
+        sheet_('Orders').getRange(ordA._row, 13, 1, 3).setValues([['', '', '']]);
+        return json_({ ok: true, data: null });
+      }
+      ensureDriversSheet_();
+      var drvA = findRowById_('Drivers', body.driver_id);
+      if (!drvA) return json_({ ok: false, error: 'السواق مش موجود' });
+      if (!bool_(drvA.is_active)) return json_({ ok: false, error: 'السواق ده موقوف، فعّله الأول أو اختار سواق تاني' });
+      sheet_('Orders').getRange(ordA._row, 13, 1, 3).setValues([[num_(drvA.id), String(drvA.name), normPhone_(drvA.phone)]]);
+      return json_({ ok: true, data: driverView_(drvA) });
     }
     if (action === 'getFeedback') {
       if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
