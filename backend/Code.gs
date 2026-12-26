@@ -2,6 +2,11 @@
 // Database: Google Sheet "وحيد ماركت - قاعدة البيانات"
 // Client calls: POST JSON with Content-Type: text/plain (simple request, no preflight)
 // Body: {action, token, ...params}  ->  {ok:true, ...} or {ok:false, error:"..."}
+// Version 12 (2026-12-26): حساب السائق والسداد الأسبوعي — أجرة 30 جنيه على كل طلب مسلّم،
+// أسبوع المحاسبة سبت–جمعة بتوقيت القاهرة والمحاسبة كل جمعة. getDriverAccount بتوكن السائق
+// (حسابه هو بس: طلبات مسلمة/كاش مطلوب سداده/أجرة/صافي/حالة سداد)، وgetDriverAccounts +
+// setDriverSettlement للمالك بس (تعليم أسبوع إنه اتحاسب في تبويب Settlements بلقطة أرقام،
+// أو إلغاء العلامة). أساس يوم الطلب out_at وإلا created_at (زي تسوية النهاردة).
 // Version 11 (2026-12-26): «وضع السائق» — عمود code_hash سادس في نهاية Drivers (هاش كود دخول
 // السائق 4-8 أرقام، المالك بس يضبطه/يلغيه بـ setDriverCode، وdriverView_ بيرجع has_code بس
 // من غير الهاش أبدًا)، وأكشنات سائق بتوكن منفصل قبل auth الأدمن: driverLogin (تليفون + كود،
@@ -219,6 +224,100 @@ function cairoDay_(v) {
   var dt = (v instanceof Date) ? v : new Date(v);
   if (isNaN(dt.getTime())) return '';
   return Utilities.formatDate(dt, 'Africa/Cairo', 'yyyy-MM-dd');
+}
+
+// ---------- حساب السائق والسداد الأسبوعي (2026-12-26) ----------
+// أجرة السائق 30 جنيه على كل طلب مسلّم مهما كانت طريقة الدفع. الكاش اللي حصّله
+// مطلوب سداده لصاحب المتجر، والإلكتروني ميدخلش الكاش لكن يدخل العدد والأجرة.
+// الصافي = الكاش − الأجرة (الأجرة تتخصم من الكاش عند السداد؛ لو سالب صاحب
+// المتجر يدي السائق الفرق). أسبوع المحاسبة سبت–جمعة بتوقيت القاهرة، والمحاسبة
+// كل جمعة. يوم الطلب = out_at وإلا created_at (نفس أساس تسوية النهاردة).
+var DRIVER_WAGE_PER_ORDER = 30;
+function ensureSettlementsSheet_() {
+  var sh = sheet_('Settlements');
+  if (!sh) {
+    sh = ss_().insertSheet('Settlements');
+    sh.appendRow(['driver_id', 'week_start', 'settled_at', 'cash_total', 'orders_count', 'wage_total', 'net']);
+  }
+  return sh;
+}
+function dayStrToDate_(s) { return new Date(s + 'T12:00:00Z'); }
+function addDaysStr_(s, n) {
+  var d = dayStrToDate_(s);
+  d.setUTCDate(d.getUTCDate() + n);
+  return Utilities.formatDate(d, 'UTC', 'yyyy-MM-dd');
+}
+// بداية أسبوع (السبت) أي يوم yyyy-MM-dd؛ أي تاريخ يتبعت يتظبط لسبت أسبوعه.
+function weekStartOf_(dayStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dayStr || ''))) return '';
+  var dow = dayStrToDate_(dayStr).getUTCDay(); // 0=الأحد … 6=السبت
+  return addDaysStr_(dayStr, -((dow + 1) % 7));
+}
+function currentWeekStart_() { return weekStartOf_(cairoDay_(new Date())); }
+function normWeekStart_(v) {
+  if (v === undefined || v === null || v === '') return currentWeekStart_();
+  var s = (v instanceof Date) ? cairoDay_(v) : String(v).slice(0, 10);
+  var ws = weekStartOf_(s);
+  return ws || currentWeekStart_();
+}
+// آخر 4 أسابيع (الحالي و3 قبله) بعلامة السداد لكل سائق لو اتبعت driverId
+function accountWeeks_(driverId) {
+  var cur = currentWeekStart_();
+  var marks = {};
+  if (driverId !== null && driverId !== undefined) {
+    ensureSettlementsSheet_();
+    rows_('Settlements').forEach(function (r) {
+      if (num_(r.driver_id) === num_(driverId)) marks[normWeekStart_(r.week_start)] = r;
+    });
+  }
+  var out = [];
+  for (var i = 0; i < 4; i++) {
+    var ws = addDaysStr_(cur, -7 * i);
+    out.push({ week_start: ws, week_end: addDaysStr_(ws, 6), is_current: i === 0,
+      is_settled: !!marks[ws] });
+  }
+  return out;
+}
+function settlementMark_(driverId, weekStart) {
+  ensureSettlementsSheet_();
+  var found = null;
+  rows_('Settlements').forEach(function (r) {
+    if (num_(r.driver_id) === num_(driverId) && normWeekStart_(r.week_start) === weekStart) found = r;
+  });
+  if (!found) return { is_settled: false, settled_at: null };
+  return { is_settled: true,
+    settled_at: (found.settled_at instanceof Date) ? found.settled_at.toISOString() : String(found.settled_at || ''),
+    cash_total: num_(found.cash_total), orders_count: num_(found.orders_count),
+    wage_total: num_(found.wage_total), net: num_(found.net) };
+}
+// حساب سائق لأسبوع: طلبات مسلمة بس، من غير أي بيانات عميل.
+function driverAccount_(driverId, weekStart) {
+  var weekEnd = addDaysStr_(weekStart, 6);
+  var list = [], cashTotal = 0;
+  rows_('Orders').forEach(function (o) {
+    if (o.driver_id === '' || o.driver_id == null || num_(o.driver_id) !== num_(driverId)) return;
+    if (String(o.status || '') !== 'delivered') return;
+    var basis = o.out_at || o.created_at;
+    var day = cairoDay_(basis);
+    if (!day || day < weekStart || day > weekEnd) return;
+    var pm = String(o.payment_method || 'cash');
+    var isCash = pm === 'cash';
+    var collect = isCash ? num_(o.total) : 0;
+    cashTotal += collect;
+    list.push({ id: num_(o.id), date: (basis instanceof Date) ? basis.toISOString() : String(basis || ''),
+      day: day, payment_method: pm, is_cash: isCash, collect_amount: collect,
+      wage: DRIVER_WAGE_PER_ORDER, _t: new Date(basis).getTime() || 0 });
+  });
+  list.sort(function (a, b) { return (a._t - b._t) || (a.id - b.id); }); // الأقدم أولًا
+  list.forEach(function (o) { delete o._t; });
+  var wageTotal = DRIVER_WAGE_PER_ORDER * list.length;
+  return {
+    week_start: weekStart, week_end: weekEnd,
+    wage_per_order: DRIVER_WAGE_PER_ORDER,
+    orders: list, orders_count: list.length,
+    cash_total: cashTotal, wage_total: wageTotal, net: cashTotal - wageTotal,
+    settled: settlementMark_(driverId, weekStart)
+  };
 }
 
 // ---------- catalog mutations (applied directly, owner only) ----------
@@ -514,6 +613,16 @@ function doPost(e) {
       if (nextSt === 'out_for_delivery') sheet_('Orders').getRange(drvOrd._row, 16).setValue(now_());
       return json_({ ok: true, data: { id: num_(drvOrd.id), status: nextSt } });
     }
+    // حساب السائق الأسبوعي والسداد — بتوكنه، حسابه هو بس، من غير بيانات عميل.
+    if (action === 'getDriverAccount') {
+      var drvMe3 = driverAuth_(body.driver_token);
+      if (!drvMe3) return json_({ ok: false, error: 'انتهت الجلسة، ادخل تاني' });
+      var accWeek = normWeekStart_(body.week_start);
+      var acc = driverAccount_(num_(drvMe3.id), accWeek);
+      acc.driver_name = String(drvMe3.name || '');
+      acc.weeks = accountWeeks_(num_(drvMe3.id));
+      return json_({ ok: true, data: acc });
+    }
 
     // ---- authed actions ----
     var me = auth_(body.token);
@@ -629,6 +738,45 @@ function doPost(e) {
       if (!bool_(drvA.is_active)) return json_({ ok: false, error: 'السواق ده موقوف، فعّله الأول أو اختار سواق تاني' });
       sheet_('Orders').getRange(ordA._row, 13, 1, 3).setValues([[num_(drvA.id), String(drvA.name), normPhone_(drvA.phone)]]);
       return json_({ ok: true, data: driverView_(drvA) });
+    }
+    // حسابات كل السائقين لأسبوع + تعليم السداد — المالك بس.
+    if (action === 'getDriverAccounts') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      ensureDriversSheet_();
+      var accWeek2 = normWeekStart_(body.week_start);
+      var accList = rows_('Drivers').map(function (d) {
+        var a = driverAccount_(num_(d.id), accWeek2);
+        a.driver_id = num_(d.id);
+        a.driver_name = String(d.name || '');
+        a.is_active = bool_(d.is_active);
+        return a;
+      });
+      return json_({ ok: true, data: { week_start: accWeek2, week_end: addDaysStr_(accWeek2, 6),
+        wage_per_order: DRIVER_WAGE_PER_ORDER, weeks: accountWeeks_(null), drivers: accList } });
+    }
+    if (action === 'setDriverSettlement') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      lock = lock_();
+      ensureDriversSheet_();
+      var setDrv = findRowById_('Drivers', body.driver_id);
+      if (!setDrv) return json_({ ok: false, error: 'السواق مش موجود' });
+      var setWeek = normWeekStart_(body.week_start);
+      ensureSettlementsSheet_();
+      var existing = rows_('Settlements').filter(function (r) {
+        return num_(r.driver_id) === num_(setDrv.id) && normWeekStart_(r.week_start) === setWeek;
+      });
+      if (body.settled) {
+        // متعلم أصلًا = نرجع العلامة الموجودة، مفيش سداد مزدوج.
+        if (existing.length) return json_({ ok: true, data: driverAccount_(num_(setDrv.id), setWeek) });
+        var snap = driverAccount_(num_(setDrv.id), setWeek);
+        sheet_('Settlements').appendRow([num_(setDrv.id), setWeek, now_(),
+          snap.cash_total, snap.orders_count, snap.wage_total, snap.net]);
+      } else {
+        // إلغاء العلامة (من الأحدث للأقدم عشان أرقام الصفوف متتزحزحش)
+        existing.sort(function (a, b) { return b._row - a._row; });
+        existing.forEach(function (r) { sheet_('Settlements').deleteRow(r._row); });
+      }
+      return json_({ ok: true, data: driverAccount_(num_(setDrv.id), setWeek) });
     }
     if (action === 'getFeedback') {
       if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
