@@ -2,6 +2,9 @@
 // Database: Google Sheet "وحيد ماركت - قاعدة البيانات"
 // Client calls: POST JSON with Content-Type: text/plain (simple request, no preflight)
 // Body: {action, token, ...params}  ->  {ok:true, ...} or {ok:false, error:"..."}
+// Version 13 (2026-12-26): حساب السائق بأي فترة — getDriverAccount/getDriverAccounts
+// يقبلا date_from/date_to (شاملين، بتوقيت القاهرة، حد أقصى سنة) للمراجعة الشهرية أو
+// من يوم ليوم؛ من غيرهما السلوك الأسبوعي سبت–جمعة كما هو. تعليم السداد أسبوعي بس.
 // Version 12 (2026-12-26): حساب السائق والسداد الأسبوعي — أجرة 30 جنيه على كل طلب مسلّم،
 // أسبوع المحاسبة سبت–جمعة بتوقيت القاهرة والمحاسبة كل جمعة. getDriverAccount بتوكن السائق
 // (حسابه هو بس: طلبات مسلمة/كاش مطلوب سداده/أجرة/صافي/حالة سداد)، وgetDriverAccounts +
@@ -260,6 +263,26 @@ function normWeekStart_(v) {
   var ws = weekStartOf_(s);
   return ws || currentWeekStart_();
 }
+// تاريخ yyyy-MM-dd حقيقي؟ (صيغة + يوم موجود فعلًا في الشهر)
+function validDayStr_(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))) return false;
+  var d = dayStrToDate_(s);
+  return !isNaN(d.getTime()) && Utilities.formatDate(d, 'UTC', 'yyyy-MM-dd') === s;
+}
+// فترة مراجعة اختيارية date_from/date_to: الاتنين مع بعض أو ولا واحد.
+// بيرجع {from,to} أو {error} أو null (مفيش فترة = أسبوعي زي ما هو).
+function accountRange_(body) {
+  var hasFrom = body.date_from !== undefined && body.date_from !== null && body.date_from !== '';
+  var hasTo = body.date_to !== undefined && body.date_to !== null && body.date_to !== '';
+  if (!hasFrom && !hasTo) return null;
+  if (!hasFrom || !hasTo) return { error: 'اختار تاريخ البداية والنهاية مع بعض' };
+  var from = String(body.date_from).slice(0, 10), to = String(body.date_to).slice(0, 10);
+  if (!validDayStr_(from) || !validDayStr_(to)) return { error: 'التاريخ مش صح — اكتبه بصيغة سنة-شهر-يوم' };
+  if (from > to) return { error: 'تاريخ البداية بعد تاريخ النهاية — بدّلهم' };
+  var spanDays = Math.round((dayStrToDate_(to) - dayStrToDate_(from)) / 86400000);
+  if (spanDays > 365) return { error: 'الفترة أطول من سنة — قلّلها' };
+  return { from: from, to: to };
+}
 // آخر 4 أسابيع (الحالي و3 قبله) بعلامة السداد لكل سائق لو اتبعت driverId
 function accountWeeks_(driverId) {
   var cur = currentWeekStart_();
@@ -290,16 +313,20 @@ function settlementMark_(driverId, weekStart) {
     cash_total: num_(found.cash_total), orders_count: num_(found.orders_count),
     wage_total: num_(found.wage_total), net: num_(found.net) };
 }
-// حساب سائق لأسبوع: طلبات مسلمة بس، من غير أي بيانات عميل.
-function driverAccount_(driverId, weekStart) {
-  var weekEnd = addDaysStr_(weekStart, 6);
+// حساب سائق لأسبوع سبت–جمعة، أو لأي فترة dateFrom–dateTo (شاملة، بتوقيت
+// القاهرة) لو اتبعتت. طلبات مسلمة بس، من غير أي بيانات عميل. حالة السداد
+// أسبوعية: في الفترة بتظهر بس لو الفترة أسبوع سبت–جمعة بالظبط.
+function driverAccount_(driverId, weekStart, dateFrom, dateTo) {
+  var isRange = !!(dateFrom && dateTo);
+  var weekEnd = isRange ? dateTo : addDaysStr_(weekStart, 6);
+  var fromDay = isRange ? dateFrom : weekStart;
   var list = [], cashTotal = 0;
   rows_('Orders').forEach(function (o) {
     if (o.driver_id === '' || o.driver_id == null || num_(o.driver_id) !== num_(driverId)) return;
     if (String(o.status || '') !== 'delivered') return;
     var basis = o.out_at || o.created_at;
     var day = cairoDay_(basis);
-    if (!day || day < weekStart || day > weekEnd) return;
+    if (!day || day < fromDay || day > weekEnd) return;
     var pm = String(o.payment_method || 'cash');
     var isCash = pm === 'cash';
     var collect = isCash ? num_(o.total) : 0;
@@ -311,12 +338,15 @@ function driverAccount_(driverId, weekStart) {
   list.sort(function (a, b) { return (a._t - b._t) || (a.id - b.id); }); // الأقدم أولًا
   list.forEach(function (o) { delete o._t; });
   var wageTotal = DRIVER_WAGE_PER_ORDER * list.length;
+  var exactWeek = !isRange || (weekStartOf_(fromDay) === fromDay && addDaysStr_(fromDay, 6) === weekEnd);
   return {
-    week_start: weekStart, week_end: weekEnd,
+    week_start: fromDay, week_end: weekEnd,
+    date_from: fromDay, date_to: weekEnd, is_range: isRange,
     wage_per_order: DRIVER_WAGE_PER_ORDER,
     orders: list, orders_count: list.length,
     cash_total: cashTotal, wage_total: wageTotal, net: cashTotal - wageTotal,
-    settled: settlementMark_(driverId, weekStart)
+    settled: exactWeek ? settlementMark_(driverId, fromDay)
+      : { is_settled: false, settled_at: null, is_review: true }
   };
 }
 
@@ -617,8 +647,11 @@ function doPost(e) {
     if (action === 'getDriverAccount') {
       var drvMe3 = driverAuth_(body.driver_token);
       if (!drvMe3) return json_({ ok: false, error: 'انتهت الجلسة، ادخل تاني' });
+      var accRange = accountRange_(body);
+      if (accRange && accRange.error) return json_({ ok: false, error: accRange.error });
       var accWeek = normWeekStart_(body.week_start);
-      var acc = driverAccount_(num_(drvMe3.id), accWeek);
+      var acc = accRange ? driverAccount_(num_(drvMe3.id), accWeek, accRange.from, accRange.to)
+        : driverAccount_(num_(drvMe3.id), accWeek);
       acc.driver_name = String(drvMe3.name || '');
       acc.weeks = accountWeeks_(num_(drvMe3.id));
       return json_({ ok: true, data: acc });
@@ -743,15 +776,21 @@ function doPost(e) {
     if (action === 'getDriverAccounts') {
       if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
       ensureDriversSheet_();
+      var accRange2 = accountRange_(body);
+      if (accRange2 && accRange2.error) return json_({ ok: false, error: accRange2.error });
       var accWeek2 = normWeekStart_(body.week_start);
       var accList = rows_('Drivers').map(function (d) {
-        var a = driverAccount_(num_(d.id), accWeek2);
+        var a = accRange2 ? driverAccount_(num_(d.id), accWeek2, accRange2.from, accRange2.to)
+          : driverAccount_(num_(d.id), accWeek2);
         a.driver_id = num_(d.id);
         a.driver_name = String(d.name || '');
         a.is_active = bool_(d.is_active);
         return a;
       });
-      return json_({ ok: true, data: { week_start: accWeek2, week_end: addDaysStr_(accWeek2, 6),
+      var accFrom = accRange2 ? accRange2.from : accWeek2;
+      var accTo = accRange2 ? accRange2.to : addDaysStr_(accWeek2, 6);
+      return json_({ ok: true, data: { week_start: accFrom, week_end: accTo,
+        date_from: accFrom, date_to: accTo, is_range: !!accRange2,
         wage_per_order: DRIVER_WAGE_PER_ORDER, weeks: accountWeeks_(null), drivers: accList } });
     }
     if (action === 'setDriverSettlement') {
