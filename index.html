@@ -279,6 +279,21 @@
   .toggle-btn{border:none;border-radius:999px;padding:.4rem .85rem;font-weight:900;font-size:.8rem;cursor:pointer;min-height:2.4rem}
   .toggle-btn.on{background:var(--brand-soft);color:var(--brand)}
   .toggle-btn.off{background:var(--danger-soft);color:var(--danger)}
+  /* 🔁 اطلب نفس الطلب تاني — زرار كبير واضح في بطاقة آخر طلب */
+  .reorder-card{margin:-.4rem 0 1rem}
+  .reorder-btn{width:100%;border:none;border-radius:14px;cursor:pointer;min-height:4.1rem;padding:.9rem 1rem;font-weight:900;font-size:1.18rem;line-height:1.45;color:#fff;background:linear-gradient(135deg,#F97316,#EA580C);box-shadow:0 5px 16px rgba(249,115,22,.45)}
+  .reorder-btn:active{transform:scale(.99)}
+  .reorder-note{margin-top:.45rem;background:var(--danger-soft);color:var(--danger);border:1.5px solid var(--danger);border-radius:12px;padding:.55rem .75rem;font-weight:800;font-size:.92rem;line-height:1.7}
+  /* ⚠️ تبويب غير المتوفر في المدير */
+  .unavail-staples{border:2px solid var(--danger)}
+  .unavail-group{margin:.7rem 0 .25rem;font-weight:900;color:var(--danger)}
+  .unavail-row{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;padding:.5rem 0;border-top:1px dashed var(--line)}
+  .unavail-row .adm-info{flex:1 1 55%}
+  .unavail-activate{border:none;border-radius:10px;padding:.55rem .95rem;font-weight:900;cursor:pointer;min-height:2.8rem;font-size:.95rem;background:var(--brand);color:#fff}
+  .unavail-cat{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:.2rem .95rem;margin-bottom:.6rem}
+  .unavail-cat summary{cursor:pointer;font-weight:900;min-height:3.1rem;display:flex;align-items:center;gap:.4rem;list-style:none}
+  .unavail-cat summary::-webkit-details-marker{display:none}
+  .adm-actions a{flex:1;border-radius:10px;padding:.55rem;font-weight:900;min-height:2.7rem;font-size:.92rem;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:.3rem;box-sizing:border-box}
   .status-pill{font-size:.75rem;font-weight:900;border-radius:999px;padding:.15rem .6rem}
   .src-badge{background:#25d366;color:#fff;border-radius:999px;padding:.1rem .55rem;font-size:.75rem;font-weight:800;white-space:nowrap}
   .st-new{background:var(--danger-soft);color:var(--danger)}
@@ -422,7 +437,7 @@ function showOwnerPushBanner(OneSignal) {
 <main id="storeView">
   <div class="search-wrap">
     <span class="s-ico">🔍</span>
-    <input id="searchInput" type="search" list="searchSuggest" placeholder="دوّر على منتج… (أرز، لبن، شيبسي…)" autocomplete="off" /><datalist id="searchSuggest"></datalist>
+    <input id="searchInput" type="search" list="searchSuggest" placeholder="دوّر على منتج… (لبن، رز، عيش، قوطة، فراخ…)" autocomplete="off" /><datalist id="searchSuggest"></datalist>
   </div>
 
   <div class="delivery-banner" role="note" aria-label="معلومات التوصيل">
@@ -553,6 +568,7 @@ var state = {
   adminCategory: null,    // القسم المفتوح في تبويب منتجات المدير
   adminSubcat: null,      // القسم الفرعي المختار في المدير (null = الكل)
   adminSearch: "",
+  unavailSearch: "",
   orders: [], pending: [], assistants: [], assistantsLoaded: false,
   drivers: [], driversBackendOk: null, editingDriverId: null,
   driverAccounts: null, driverAccountsWeek: "", driverAccountsOk: null,
@@ -647,8 +663,85 @@ function loadCatalog(){
 function productById(id){
   if (!state.catalog) return null;
   var ps = state.catalog.products;
-  for (var i=0;i<ps.length;i++) if (ps[i].id === id) return ps[i];
+  for (var i=0;i<ps.length;i++) if (String(ps[i].id) === String(id)) return ps[i];
   return null;
+}
+/* التوفر ممكن ييجي من الخلفية كنص "FALSE" — بنتعامل معاه صح في كل حتة جديدة */
+function isAvailable(p){
+  if (!p) return false;
+  var a = p.available;
+  return !(a === false || a === 0 || a === "0" || String(a).toLowerCase() === "false");
+}
+/* ===== بحث بالمرادفات والتطبيع (2026-12-26) =====
+   تطبيع: همزات/ألفات، ة/ه، ي/ى، ؤ/و، ئ/ي، وحذف التشكيل والتطويل.
+   مرادفات عامية مصرية رايحة جاية، فالعميل يلاقي المنتج مهما كتب اسمه إزاي. */
+function normalizeAr(s){
+  return String(s == null ? "" : s).toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, "").replace(/ـ/g, "")
+    .replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+    .replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+    .replace(/\s+/g, " ").trim();
+}
+var SEARCH_SYNONYMS = {
+  "لبن": ["حليب"], "حليب": ["لبن"],
+  "جبنه": ["جبن"], "جبن": ["جبنه"],
+  "رز": ["ارز"], "ارز": ["رز"],
+  "فراخ": ["دجاج"], "دجاج": ["فراخ"],
+  "لحمه": ["لحم"], "لحم": ["لحمه"],
+  "طماطم": ["قوطه"], "قوطه": ["طماطم"],
+  "ثوم": ["توم"], "توم": ["ثوم"],
+  "عيش": ["خبز"], "خبز": ["عيش"],
+  "زبادي": ["روب"], "روب": ["زبادي"],
+  "حفاظات": ["حفاضات"], "حفاضات": ["حفاظات"],
+  "بتنجان": ["باذنجان"], "باذنجان": ["بتنجان"],
+  "دقيق": ["طحين"], "طحين": ["دقيق"],
+  "شيكولاته": ["شوكولاته", "شوكولاته"], "شوكولاته": ["شيكولاته"],
+  "شيبسي": ["شيبس"], "شيبس": ["شيبسي"],
+  "بسكوت": ["بسكويت"], "بسكويت": ["بسكوت"],
+  "اندومي": ["نودلز"], "نودلز": ["اندومي"],
+  "مانجا": ["مانجو"], "مانجو": ["مانجا"],
+  "قشطه": ["قشده"], "قشده": ["قشطه"],
+  "كرنب": ["ملفوف"], "ملفوف": ["كرنب"],
+  "مشروم": ["فطر"], "فطر": ["مشروم"],
+  "جمبري": ["روبيان"], "روبيان": ["جمبري"],
+  "سجق": ["هوت دوج"],
+  "كابوتشا": ["كابوتشي", "خس"], "كابوتشي": ["كابوتشا", "خس"],
+  "بطاطا": ["بطاطس حلوه"],
+  "عسل اسود": ["عسل"],
+  "لبن رايب": ["رايب"], "رايب": ["لبن رايب"],
+  "ميه": ["مياه", "ماء"], "ماء": ["مياه"], "مياه": ["ماء"],
+  "صابونه": ["صابون"], "صابون": ["صابونه"],
+  "معجون سنان": ["معجون اسنان"], "سنان": ["اسنان"],
+  "فوط": ["فوط صحيه"],
+  "مناديل مبلله": ["وايبس"], "وايبس": ["مناديل مبلله"]
+};
+/* كلمات قصيرة لازم تطابق كلمة كاملة عشان ما تلقطش منتجات غلط
+   (رز جوّه خرز/كرز، روب جوّه مشروب، لبن جوّه لبنة، توم جوّه أوتوماتيك) */
+var SEARCH_WORD_ONLY = { "رز": true, "روب": true, "لبن": true, "توم": true, "لحم": true };
+function searchTermsFor(token){
+  var t = normalizeAr(token), out = [t];
+  (SEARCH_SYNONYMS[t] || []).forEach(function(x){ var n = normalizeAr(x); if (out.indexOf(n) === -1) out.push(n); });
+  return out;
+}
+function matchesSearch(p, q){
+  var tokens = normalizeAr(q).split(" ").filter(Boolean);
+  if (!tokens.length) return true;
+  /* البحث في اسم المنتج بس: القسم/القسم الفرعي كانوا بيجيبوا نتائج غلط
+     (قهوة تجيب كل قسم القهوة والشاي، ولبن يجيب عصير بالحليب) */
+  var hay = normalizeAr(p.name || "");
+  /* المرادفات اللي من كلمتين (لبن رايب/هوت دوج) بتتفحص على الاستعلام كله الأول */
+  var whole = normalizeAr(q);
+  if (whole.indexOf(" ") !== -1 && SEARCH_SYNONYMS[whole]) {
+    var wholeTerms = searchTermsFor(whole);
+    for (var w = 0; w < wholeTerms.length; w++) if (hay.indexOf(wholeTerms[w]) !== -1) return true;
+  }
+  var hayWords = hay.split(/[^0-9a-z\u0621-\u064A]+/).filter(Boolean);
+  return tokens.every(function(tok){
+    return searchTermsFor(tok).some(function(term){
+      if (SEARCH_WORD_ONLY[term]) return hayWords.indexOf(term) !== -1;
+      return hay.indexOf(term) !== -1;
+    });
+  });
 }
 function catImage(cat){
   if (cat.image_url) return cat.image_url;
@@ -788,6 +881,17 @@ function refreshMyOrderCard(force){
     if (card) card.innerHTML = myOrderCardHtml(myOrder.id);
   }).catch(function(){ window.__myOrderFetching = false; /* خلفية قديمة أو رقم مش مطابق: البطاقة تفضل زي ما هي */ });
 }
+/* 🔁 خطة إعادة الطلب: الأصناف المتاحة تتضاف، وغير المتوفرة/المحذوفة تتخطى وتتقال بالاسم */
+function reorderPlan(lastItems){
+  var add = [], skipped = [];
+  (lastItems || []).forEach(function(it){
+    var p = productById(it.id);
+    var qty = Math.max(1, Math.min(20, Number(it.qty) || 1));
+    if (p && isAvailable(p)) add.push({ p: p, qty: qty });
+    else skipped.push(p ? p.name : ("صنف رقم " + it.id));
+  });
+  return { add: add, skipped: skipped };
+}
 function renderHome(){
   if (!state.catalog) return;
   $("homeLoader").classList.add("hidden");
@@ -816,17 +920,9 @@ function renderHome(){
   for (var bi = pool.length - 1; bi > 0; bi--) { var bj = Math.floor(rng() * (bi + 1)); var bt = pool[bi]; pool[bi] = pool[bj]; pool[bj] = bt; }
   var best = pool.map(productById).filter(function(p){ return p && p.available; }).slice(0, 4);
   if (best.length) { $("bestWrap").classList.remove("hidden"); renderOffersCarousel(best, "bestGrid", "⭐ من الأكثر طلبًا عندنا", "best"); }
-  /* 🔁 اطلب تاني + حالة آخر طلب */
+  /* 🔁 اطلب نفس الطلب تاني + حالة آخر طلب — الزرار كبير وواضح جوّه بطاقة آخر طلب */
   try {
     var lastItems = JSON.parse(localStorage.getItem("wm_last_order") || "[]");
-    if (lastItems.length) {
-      $("reorderWrap").classList.remove("hidden");
-      $("reorderWrap").innerHTML = '<button type="button" class="big-btn btn-brand" id="reorderBtn" style="margin:.4rem 0">🔁 اطلب تاني نفس آخر طلب ('+lastItems.length+' صنف)</button>';
-      $("reorderBtn").addEventListener("click", function(){
-        lastItems.forEach(function(it){ if (productById(it.id)) state.cart[it.id] = Math.min(20, (state.cart[it.id]||0) + it.qty); });
-        refreshProductAreas(); toast("اتضاف آخر طلب للسلة 🛒"); openCart();
-      });
-    }
     var loyH = loyalty(); var custH = JSON.parse(localStorage.getItem("wm_customer") || "null");
     if (loyH.orders > 0) {
       $("myOrderWrap").classList.remove("hidden");
@@ -837,6 +933,30 @@ function renderHome(){
       $("myOrderWrap").classList.remove("hidden");
       $("myOrderWrap").innerHTML += '<div class="delivery-banner" id="myOrderCard">' + myOrderCardHtml(myOrder.id) + '</div>';
       refreshMyOrderCard();
+    }
+    if (lastItems.length) {
+      var plan0 = reorderPlan(lastItems);
+      var reorderHtml = '<div class="reorder-card"><button type="button" class="reorder-btn" id="reorderBtn">🔁 اطلب نفس الطلب تاني (' + lastItems.length + ' صنف)<br><span style="font-size:.95rem;font-weight:800">ضغطة واحدة وتتضاف أصناف طلبك اللي فات للسلة 🛒</span></button>'
+        + (plan0.skipped.length ? '<div class="reorder-note">⚠️ خلي بالك: ' + plan0.skipped.length + ' صنف من طلبك اللي فات بقى غير متوفر وهيتخطى ومش هيتضاف: ' + esc(plan0.skipped.join("، ")) + '</div>' : "")
+        + '</div>';
+      if (myOrder && myOrder.id) { $("myOrderWrap").innerHTML += reorderHtml; }
+      else { $("reorderWrap").classList.remove("hidden"); $("reorderWrap").innerHTML = reorderHtml; }
+      $("reorderBtn").addEventListener("click", function(){
+        var plan = reorderPlan(lastItems);
+        plan.add.forEach(function(e){ state.cart[e.p.id] = Math.min(20, (state.cart[e.p.id] || 0) + e.qty); });
+        refreshProductAreas();
+        if (!plan.add.length) {
+          openModal(sheetHead("🔁 اطلب نفس الطلب تاني") + '<p style="font-weight:800;line-height:1.8">للأسف أصناف طلبك اللي فات كلها بقت غير متوفرة دلوقتي 🙏<br>' + esc(plan.skipped.join("، ")) + '</p><button type="button" class="big-btn btn-brand" onclick="closeModal()">تمام، هتصفح المتجر 🛒</button>');
+          return;
+        }
+        if (plan.skipped.length) {
+          openModal(sheetHead("🔁 اتضاف طلبك اللي فات للسلة") + '<p style="font-weight:800;line-height:1.8">اتضاف ' + plan.add.length + ' صنف للسلة ✅</p><div class="reorder-note">⚠️ والأصناف دي بقت غير متوفرة فاتخطت وماتضافتش: ' + esc(plan.skipped.join("، ")) + '</div><button type="button" class="big-btn reorder-btn" id="reorderOpenCart" style="margin-top:.7rem">🛒 افتح السلة وكمّل طلبك</button>');
+          $("reorderOpenCart").addEventListener("click", function(){ closeModal(); openCart(); });
+          return;
+        }
+        toast("اتضاف آخر طلب كله للسلة 🛒");
+        openCart();
+      });
     }
   } catch(e){}
 
@@ -1111,7 +1231,7 @@ function renderList(){
   } else if (state.view === "search") {
     title = "نتائج البحث: " + state.searchQuery;
     var q = state.searchQuery.trim();
-    items = shownProducts().filter(function(p){ return p.name.indexOf(q) !== -1 || p.category.indexOf(q) !== -1; });
+    items = shownProducts().filter(function(p){ return matchesSearch(p, q); });
   }
   $("homeSections").classList.add("hidden");
   $("listSection").classList.remove("hidden");
@@ -1585,8 +1705,8 @@ function enterAdmin(){
   $("pageFooter").classList.add("hidden");
   $("cartBar").classList.add("hidden");
   $("adminView").classList.remove("hidden");
-  if (isOwner() && ["products","categories","orders","customers","drivers","feedback","pending","settings"].indexOf(state.adminTab) === -1) state.adminTab = "products";
-  if (!isOwner() && ["products","categories","mine"].indexOf(state.adminTab) === -1) state.adminTab = "products";
+  if (isOwner() && ["products","unavailable","categories","orders","customers","drivers","feedback","pending","settings"].indexOf(state.adminTab) === -1) state.adminTab = "products";
+  if (!isOwner() && ["products","unavailable","categories","mine"].indexOf(state.adminTab) === -1) state.adminTab = "products";
   renderAdmin();
   refreshAdminData();
   window.scrollTo({ top: 0 });
@@ -1629,6 +1749,7 @@ function adminTabs(){
   if (isOwner()) {
     tabs = [
       { id: "products", label: "📦 المنتجات" },
+      { id: "unavailable", label: "⚠️ غير المتوفر", badge: unavailableProducts().length },
       { id: "categories", label: "🗂️ الأقسام" },
       { id: "orders", label: "🧾 الطلبات الواردة", badge: state.newOrdersCount },
       { id: "customers", label: "👥 العملاء" },
@@ -1640,6 +1761,7 @@ function adminTabs(){
   } else {
     tabs = [
       { id: "products", label: "📦 المنتجات" },
+      { id: "unavailable", label: "⚠️ غير المتوفر", badge: unavailableProducts().length },
       { id: "categories", label: "🗂️ الأقسام" },
       { id: "mine", label: "⏳ تعديلاتي المعلّقة", badge: state.pending.filter(function(c){ return c.status === "pending"; }).length }
     ];
@@ -1664,6 +1786,7 @@ function renderAdmin(){
   });
   var body = $("adminBody");
   if (state.adminTab === "products") renderAdminProducts(body);
+  else if (state.adminTab === "unavailable") renderAdminUnavailable(body);
   else if (state.adminTab === "categories") renderAdminCategories(body);
   else if (state.adminTab === "orders" && isOwner()) renderAdminOrders(body);
   else if (state.adminTab === "customers" && isOwner()) renderAdminCustomers(body);
@@ -1686,6 +1809,88 @@ function confirmBox(msg, btnLabel, cb){
   $("cfYes").addEventListener("click", function(){ closeModal(); cb(); });
 }
 
+/* ---------- ⚠️ تبويب غير المتوفر (المدير: مالك + أدمن مساعد — منتجات بس) ----------
+   تنبيه بالمنتجات اللي available=false، مجمعة بالأقسام، والأساسيات مميزة في الأعلى.
+   زر «فعّله» بيستخدم نفس update_product بتاع تبويب المنتجات (تعديل الأدمن المساعد
+   بيروح للاعتماد زي أي تعديل)، وزر التعديل بيفتح نفس فورم المنتج. مفيش خلفية جديدة. */
+function unavailableProducts(){
+  return (state.catalog ? state.catalog.products : []).filter(function(p){ return !isAvailable(p); });
+}
+function stapleKind(p){
+  var words = normalizeAr(p.name || "").split(/[^0-9a-z\u0621-\u064A]+/).filter(Boolean);
+  function has(w){ return words.indexOf(w) !== -1; }
+  if (has("سكر") && !has("بدون") && p.category === "مكونات الطبخ") return "سكر";
+  if (has("بيض") && p.category === "ألبان وأجبان وبيض") return "بيض";
+  if (has("سمنه")) return "سمنة";
+  if (has("زبده") && p.category === "ألبان وأجبان وبيض") return "زبدة";
+  if (has("زيت") && p.category === "مكونات الطبخ") return "زيت";
+  return "";
+}
+function unavailRow(p){
+  var sc = subcatOf(p);
+  return '<div class="unavail-row"><div class="adm-info"><b>' + esc(p.name) + '</b>'
+    + '<div class="sub">' + esc(p.category) + (sc ? ' • ' + esc(sc) : '') + ' • ' + money(p.price) + (p.unit ? ' • ' + esc(p.unit) : '') + '</div></div>'
+    + '<button type="button" class="unavail-activate" data-avail="' + p.id + '">✅ فعّله</button>'
+    + '<button type="button" class="icon-btn" data-editp="' + p.id + '" aria-label="تعديل">✏️ تعديل</button></div>';
+}
+function renderAdminUnavailable(body){
+  if (!state.catalog) { body.innerHTML = '<div class="loader"><div class="spinner"></div>بيحمّل…</div>'; return; }
+  var un = unavailableProducts();
+  var total = state.catalog.products.length;
+  var html = '<div class="adm-card"><b>⚠️ منتجات غير متوفرة: ' + un.length + ' من إجمالي ' + total + ' منتج</b>'
+    + '<div class="sub" style="margin-top:.4rem;line-height:1.7">التنبيه مبني على التوفر بس، مفيش كميات مخزون مسجلة. دوس «✅ فعّله» على أي منتج عشان يرجع متوفر، أو «✏️ تعديل» عشان تعدّل بياناته.'
+    + (isOwner() ? '' : ' تفعيلك أو تعديلك هيروح لاعتماد صاحب المحل الأول زي أي تعديل.') + '</div></div>';
+  /* الأساسيات في الأعلى */
+  var stapleOrder = ["سكر", "بيض", "سمنة", "زبدة", "زيت"];
+  var staples = {};
+  un.forEach(function(p){ var k = stapleKind(p); if (k) { if (!staples[k]) staples[k] = []; staples[k].push(p); } });
+  var stapleCount = stapleOrder.reduce(function(n, k){ return n + (staples[k] ? staples[k].length : 0); }, 0);
+  html += '<div class="adm-card unavail-staples"><b>🚨 أساسيات غير متوفرة (' + stapleCount + ')</b>';
+  if (!stapleCount) html += '<div class="sub" style="margin-top:.4rem">الأساسيات (سكر/بيض/زيت/سمنة/زبدة) كلها متوفرة ✅</div>';
+  stapleOrder.forEach(function(k){
+    if (!staples[k] || !staples[k].length) return;
+    html += '<div class="unavail-group">' + k + ' (' + staples[k].length + ')</div>' + staples[k].map(unavailRow).join("");
+  });
+  html += '</div>';
+  /* بحث سريع جوّه غير المتوفر */
+  html += '<div class="search-wrap"><span class="s-ico">🔍</span><input id="unavailSearch" type="search" placeholder="دوّر في غير المتوفر… (لبن، رز، عيش…)" value="' + esc(state.unavailSearch) + '"></div><div id="unavailResults"></div>';
+  /* باقي غير المتوفر مجمع بالأقسام — كل قسم مقفول وبيتحمّل عند فتحه عشان المدير ما يتقلش */
+  var byCat = {}, cats = [];
+  un.forEach(function(p){ if (!byCat[p.category]) { byCat[p.category] = []; cats.push(p.category); } byCat[p.category].push(p); });
+  cats.sort(function(a, b){ return byCat[b].length - byCat[a].length; });
+  html += '<h2 class="sec-title">📂 كل غير المتوفر بالأقسام</h2>';
+  cats.forEach(function(c){
+    html += '<details class="unavail-cat" data-unavail-cat="' + esc(c) + '"><summary>▸ ' + esc(c) + ' — ' + byCat[c].length + ' غير متوفر</summary><div class="unavail-cat-body"></div></details>';
+  });
+  if (!un.length) html += '<div class="empty-msg">كل المنتجات متوفرة 🎉</div>';
+  body.innerHTML = html;
+  bindAdminProductRows(body);
+  var dets = body.querySelectorAll("[data-unavail-cat]");
+  for (var i = 0; i < dets.length; i++) dets[i].addEventListener("toggle", function(){
+    if (!this.open) return;
+    var box = this.querySelector(".unavail-cat-body");
+    if (!box || box.dataset.done) return;
+    box.dataset.done = "1";
+    var cat = this.getAttribute("data-unavail-cat");
+    box.innerHTML = unavailableProducts().filter(function(p){ return p.category === cat; }).map(unavailRow).join("");
+    bindAdminProductRows(box);
+  });
+  var si = $("unavailSearch");
+  function renderUnavailResults(){
+    var q = state.unavailSearch.trim(), box = $("unavailResults");
+    if (!box) return;
+    if (!q) { box.innerHTML = ""; return; }
+    var found = unavailableProducts().filter(function(p){ return matchesSearch(p, q); });
+    box.innerHTML = '<div class="adm-card"><b>🔍 ' + found.length + ' نتيجة لـ "' + esc(q) + '" في غير المتوفر</b>'
+      + found.slice(0, 100).map(unavailRow).join("")
+      + (found.length > 100 ? '<div class="sub" style="margin-top:.4rem">معروض أول 100 بس — ضيّق البحث شوية.</div>' : "")
+      + (found.length ? "" : '<div class="sub" style="margin-top:.4rem">مفيش منتج غير متوفر بالاسم ده 🤷</div>') + '</div>';
+    bindAdminProductRows(box);
+  }
+  if (si) si.addEventListener("input", function(){ state.unavailSearch = this.value; renderUnavailResults(); });
+  renderUnavailResults();
+}
+
 /* ---------- تبويب المنتجات (المدير) ---------- */
 function renderAdminProducts(body){
   if (!state.catalog) { body.innerHTML = '<div class="loader"><div class="spinner"></div>بيحمّل…</div>'; return; }
@@ -1693,7 +1898,7 @@ function renderAdminProducts(body){
   var html = '<div class="search-wrap"><span class="s-ico">🔍</span><input id="admSearch" type="search" placeholder="دوّر في كل المنتجات…" value="'+esc(state.adminSearch)+'"></div>';
   if (q) {
     state.adminSubcat = null;
-    var found = state.catalog.products.filter(function(p){ return p.name.indexOf(q) !== -1 || p.category.indexOf(q) !== -1; });
+    var found = state.catalog.products.filter(function(p){ return matchesSearch(p, q); });
     html += '<p class="hint">'+found.length+' نتيجة لـ "'+esc(q)+'"</p>' + found.map(adminProductRow).join("");
     if (!found.length) html += '<div class="empty-msg">مفيش منتجات بالاسم ده 🤷</div>';
   } else if (!state.adminCategory) {
@@ -1742,7 +1947,7 @@ function adminProductRow(p){
   var sc = subcatOf(p);
   return '<div class="adm-card adm-row"><div class="adm-thumb">'+media+'</div><div class="adm-info"><b>'+esc(p.name)+'</b>'
     + '<div class="sub">'+esc(p.category)+(sc ? ' • '+esc(sc) : '')+' • '+money(p.price)+(p.old_price ? ' <s>'+money(p.old_price)+'</s>' : '')+(p.unit ? ' • '+esc(p.unit) : '')+'</div></div>'
-    + '<button type="button" class="toggle-btn '+(p.available ? "on" : "off")+'" data-avail="'+p.id+'">'+(p.available ? "✅ متوفر" : "🚫 غير متوفر")+'</button>'
+    + '<button type="button" class="toggle-btn '+(isAvailable(p) ? "on" : "off")+'" data-avail="'+p.id+'">'+(isAvailable(p) ? "✅ متوفر" : "🚫 غير متوفر")+'</button>'
     + '<button type="button" class="icon-btn" data-editp="'+p.id+'" aria-label="تعديل">✏️</button>'
     + '<button type="button" class="icon-btn danger" data-delp="'+p.id+'" aria-label="حذف">🗑️</button></div>';
 }
@@ -1750,8 +1955,9 @@ function bindAdminProductRows(body){
   var av = body.querySelectorAll("[data-avail]"), ed = body.querySelectorAll("[data-editp]"), del = body.querySelectorAll("[data-delp]"), i;
   for (i=0;i<av.length;i++) av[i].addEventListener("click", function(){
     var p = productById(Number(this.getAttribute("data-avail"))); if (!p) return;
-    var d = { id: p.id, name: p.name, category: p.category, subcategory: p.subcategory || "", price: p.price, old_price: p.old_price, unit: p.unit, emoji: p.emoji, available: !p.available, image_url: p.image_url || "" };
-    api("update_product", { data: d }).then(function(res){ afterEdit(res, p.available ? "بقى غير متوفر 🚫" : "بقى متوفر ✅"); })
+    var wasAvail = isAvailable(p);
+    var d = { id: p.id, name: p.name, category: p.category, subcategory: p.subcategory || "", price: p.price, old_price: p.old_price, unit: p.unit, emoji: p.emoji, available: !wasAvail, image_url: p.image_url || "" };
+    api("update_product", { data: d }).then(function(res){ afterEdit(res, wasAvail ? "بقى غير متوفر 🚫" : "بقى متوفر ✅"); })
       .catch(function(e){ toast("⚠️ " + e.message); });
   });
   for (i=0;i<ed.length;i++) ed[i].addEventListener("click", function(){
@@ -2252,7 +2458,13 @@ function renderAdminDrivers(body){
   var html = '<div class="adm-card"><b>📱 صفحة السائق</b>'
     + '<div class="sub" style="margin-top:.4rem;line-height:1.7">ابعت الرابط ده لكل سواق، واضبطله كود دخول من زرار «🔑 ضبط كود الدخول» تحت اسمه — هيدخل برقم تليفونه والكود ويشوف طلباته بس.</div>'
     + '<div class="sub" dir="ltr" style="text-align:right;font-weight:900;margin-top:.35rem">https://waheed-market.vercel.app/driver.html</div>'
-    + '<div class="adm-actions"><button type="button" class="btn-done" id="drvCopyLink">📋 نسخ رابط صفحة السائق</button></div></div>';
+    + '<div class="adm-actions"><button type="button" class="btn-done" id="drvCopyLink">📋 نسخ رابط صفحة السائق</button></div>'
+    + '<div style="text-align:center;margin-top:.8rem"><b>🖨️ بطاقة QR السائقين</b>'
+    + '<div class="sub" style="margin:.35rem 0;line-height:1.7">اطبعها وعلّقها في المحل أو ابعتها للسواقين — السواق يمسح الكود بكاميرا تليفونه فتفتح صفحة السائق على طول.</div>'
+    + '<img src="/driver-qr.png" alt="بطاقة QR صفحة السائق — وحيد ماركت" loading="lazy" style="width:100%;max-width:240px;border-radius:14px;border:1.5px solid var(--line)" onerror="this.style.display=\'none\';var m=document.getElementById(\'drvQrMissing\');if(m)m.classList.remove(\'hidden\')">'
+    + '<div id="drvQrMissing" class="sub hidden">بطاقة QR لسه بتتجهز — جرّب تاني بعد شوية 🙏</div></div>'
+    + '<div class="adm-actions"><a class="btn-done" href="/driver-qr.png" download="waheed-market-driver-qr.png">⬇️ تحميل بطاقة QR</a>'
+    + '<a class="btn-prep" href="/driver-qr.png" target="_blank" rel="noopener">👀 عرض البطاقة</a></div></div>';
   html += '<div class="adm-card"><b>' + (editing ? "✏️ تعديل سواق: " + esc(editing.name) : "➕ إضافة سواق جديد") + '</b>'
     + '<div class="field" style="margin-top:.6rem"><label>اسم السواق</label><input id="drvName" type="text" placeholder="مثال: أحمد" value="' + (editing ? esc(editing.name) : "") + '"></div>'
     + '<div class="field"><label>رقم تليفونه (واتساب)</label><input id="drvPhone" type="tel" placeholder="01xxxxxxxxx" dir="ltr" style="text-align:right" value="' + (editing ? esc(editing.phone) : "") + '"></div>'
