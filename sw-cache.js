@@ -1,11 +1,13 @@
 /* وحيد ماركت — app-shell cache for the PWA install.
    Stale-while-revalidate for same-origin GETs of the app shell only.
    Never intercepts POSTs, cross-origin requests, or the OneSignal SDK,
-   and never touches push / notificationclick events (OneSignal owns those). */
-var CACHE = 'waheed-market-v12';
+   and never touches push / notificationclick events (OneSignal owns those).
+   /driver.html (وضع السائق) في القائمة عشان تفتح بسرعة على تليفون السائق؛
+   بياناتها حية دايمًا (POST للخلفية مبيتخزنش)، والملف نفسه بيتجدد في الخلفية. */
+var CACHE = 'waheed-market-v13';
 var SHELL = [
   '/',
- '/index.html', '/catalog.json', '/manifest.json',
+ '/index.html', '/driver.html', '/catalog.json', '/manifest.json',
   '/icons/icon-192.png', '/icons/icon-512.png',
   '/icons/icon-512-maskable.png', '/icons/apple-touch-icon.png',
   '/og-cover.jpg'
@@ -13,7 +15,10 @@ var SHELL = [
 
 self.addEventListener('install', function (e) {
   e.waitUntil(
-    caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).catch(function () {})
+    caches.open(CACHE).then(function (c) {
+      /* كل ملف لوحده: لو ملف واحد مش موجود لسه، الباقي يتخزن عادي */
+      return Promise.all(SHELL.map(function (u) { return c.add(u).catch(function () {}); }));
+    }).catch(function () {})
   );
   self.skipWaiting();
 });

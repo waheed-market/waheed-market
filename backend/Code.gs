@@ -2,10 +2,15 @@
 // Database: Google Sheet "وحيد ماركت - قاعدة البيانات"
 // Client calls: POST JSON with Content-Type: text/plain (simple request, no preflight)
 // Body: {action, token, ...params}  ->  {ok:true, ...} or {ok:false, error:"..."}
-// Version 10 (2026-12-24): سواقين الدليفري — تبويب Drivers + أعمدة driver_id/driver_name/driver_phone/out_at
-// في نهاية Orders، حالة out_for_delivery، أكشنات getDrivers/addDriver/updateDriver/deleteDriver/
-// setDriverActive/assignDriver (للمالك بس)، وأكشن عام آمن getMyOrderStatus (رقم الطلب + تليفون العميل؛
-// اسم/رقم السواق يظهر فقط أثناء out_for_delivery). v9 كان loyalty_free في placeOrder.
+// Version 11 (2026-12-26): «وضع السائق» — عمود code_hash سادس في نهاية Drivers (هاش كود دخول
+// السائق 4-8 أرقام، المالك بس يضبطه/يلغيه بـ setDriverCode، وdriverView_ بيرجع has_code بس
+// من غير الهاش أبدًا)، وأكشنات سائق بتوكن منفصل قبل auth الأدمن: driverLogin (تليفون + كود،
+// خطأ عام واحد لأي فشل) وgetDriverOrders (طلبات السائق نفسه بس، الجارية كاملة من غير أسعار
+// أصناف، والمسلّمة اليوم بتوقيت القاهرة مختصرة من غير بيانات عميل، مع تسوية) و
+// setDriverOrderStatus (انتقالات صارمة: new|preparing -> ready_for_pickup -> out_for_delivery
+// -> delivered). تغيير الكود/إلغاؤه/إيقاف السائق يبطل توكنه تلقائيًا. setOrderStatus للمالك
+// بقى يقبل ready_for_pickup، وgetMyOrderStatus كما هو (اسم/رقم السائق فقط عند out_for_delivery).
+// v10 كان سواقين الدليفري (Drivers + driver_id/driver_name/driver_phone/out_at + assignDriver).
 
 var SPREADSHEET_ID = '1C18HwwZRLJeYhsIznHmz76ChhhpodXfjtVYO1-idjnI';
 
@@ -151,15 +156,25 @@ function nextId_(name) {
 }
 function lock_() { var l = LockService.getScriptLock(); l.tryLock(15000); return l; }
 
-// ---------- سواقين الدليفري (2026-12-24) ----------
-// تبويب Drivers: id,name,phone,is_active,created_at — أي عدد، المالك بس يديرهم.
-// الطلب بيحتفظ بنسخة من اسم/رقم السواق (snapshot) عشان التسوية تفضل صح حتى لو السواق اتعدل/اتحذف بعدين.
+// ---------- سواقين الدليفري (2026-12-24) + وضع السائق (2026-12-26) ----------
+// تبويب Drivers: id,name,phone,is_active,created_at,code_hash — أي عدد، المالك بس يديرهم.
+// code_hash (عمود سادس في النهاية، v11): sha256_(driverId + ':' + code) لكود دخول السائق،
+// الكود نفسه مش بيتحفظ أبدًا. الطلب بيحتفظ بنسخة من اسم/رقم السواق (snapshot) عشان التسوية
+// تفضل صح حتى لو السواق اتعدل/اتحذف بعدين.
 function ensureDriversSheet_() {
   var sh = sheet_('Drivers');
   if (!sh) {
     sh = ss_().insertSheet('Drivers');
-    sh.appendRow(['id', 'name', 'phone', 'is_active', 'created_at']);
+    sh.appendRow(['id', 'name', 'phone', 'is_active', 'created_at', 'code_hash']);
+    return sh;
   }
+  // ترقية شيت موجود من v10 (5 أعمدة): نضيف ترويسة code_hash في العمود السادس بس،
+  // من غير ما نلمس أي صف موجود.
+  var head = sh.getRange(1, 1, 1, 6).getValues()[0];
+  var headEmpty = true;
+  for (var i = 0; i < 6; i++) if (String(head[i] || '').trim()) headEmpty = false;
+  if (headEmpty) sh.appendRow(['id', 'name', 'phone', 'is_active', 'created_at', 'code_hash']);
+  else if (String(head[5] || '').trim() !== 'code_hash') sh.getRange(1, 6).setValue('code_hash');
   return sh;
 }
 function ensureOrderDriverCols_() {
@@ -180,7 +195,30 @@ function normPhone_(v) {
 }
 function validDriverPhone_(v) { return /^01[0-9]{9}$/.test(normPhone_(v)); }
 function driverView_(d) {
-  return { id: num_(d.id), name: String(d.name || ''), phone: normPhone_(d.phone), is_active: bool_(d.is_active), created_at: d.created_at || '' };
+  // للمالك بس (كل اللي بيستعملها أكشنات مالك): has_code بس، code_hash ما بيطلعش أبدًا.
+  return { id: num_(d.id), name: String(d.name || ''), phone: normPhone_(d.phone), is_active: bool_(d.is_active), created_at: d.created_at || '', has_code: !!String(d.code_hash || '').trim() };
+}
+// توكن السائق مشتق من هاش الكود الحالي: تغيير الكود أو إلغاؤه بيغيّر الهاش فالتوكن
+// القديم بيبطل لوحده، والإيقاف بيبطل لأن driverAuth_ بيفحص is_active كل مرة.
+function driverToken_(d) { return sha256_('driver:' + num_(d.id) + ':' + String(d.code_hash).trim()); }
+function driverAuth_(token) {
+  if (!token) return null;
+  ensureDriversSheet_();
+  var list = rows_('Drivers');
+  for (var i = 0; i < list.length; i++) {
+    var d = list[i];
+    if (!bool_(d.is_active)) continue;
+    if (!String(d.code_hash || '').trim()) continue;
+    if (driverToken_(d) === String(token)) return d;
+  }
+  return null;
+}
+// يوم بتوقيت القاهرة بصيغة yyyy-MM-dd للمقارنة (تسوية «النهاردة»)
+function cairoDay_(v) {
+  if (!v) return '';
+  var dt = (v instanceof Date) ? v : new Date(v);
+  if (isNaN(dt.getTime())) return '';
+  return Utilities.formatDate(dt, 'Africa/Cairo', 'yyyy-MM-dd');
 }
 
 // ---------- catalog mutations (applied directly, owner only) ----------
@@ -384,6 +422,99 @@ function doPost(e) {
       return json_({ ok: true, data: myData });
     }
 
+    // ---- وضع السائق: أكشنات السائق بتوكنه المنفصل (قبل auth الأدمن) ----
+    // دخول السائق برقم تليفونه + كوده. أي فشل (رقم غلط/كود غلط/موقوف/بلا كود/غير
+    // موجود) بيرجع نفس الخطأ العام، من غير ما نكشف السبب.
+    if (action === 'driverLogin') {
+      var loginPhone = normPhone_(body.phone);
+      var loginCode = String(body.code == null ? '' : body.code).trim();
+      ensureDriversSheet_();
+      var loginDrv = null;
+      var allDrvs = rows_('Drivers');
+      for (var di = 0; di < allDrvs.length; di++) {
+        if (normPhone_(allDrvs[di].phone) === loginPhone) { loginDrv = allDrvs[di]; break; }
+      }
+      if (!loginDrv || !bool_(loginDrv.is_active) || !String(loginDrv.code_hash || '').trim()
+          || sha256_(num_(loginDrv.id) + ':' + loginCode) !== String(loginDrv.code_hash).trim()) {
+        return json_({ ok: false, error: 'رقم التليفون أو الكود مش صح' });
+      }
+      return json_({ ok: true, driver_token: driverToken_(loginDrv), driver_id: num_(loginDrv.id), driver_name: String(loginDrv.name || '') });
+    }
+    if (action === 'getDriverOrders') {
+      var drvMe = driverAuth_(body.driver_token);
+      if (!drvMe) return json_({ ok: false, error: 'انتهت الجلسة، ادخل تاني' });
+      var prodById = {};
+      rows_('Products').forEach(function (p) { prodById[num_(p.id)] = p; });
+      var todayCairo = cairoDay_(new Date());
+      var runningSt = ['new', 'preparing', 'ready_for_pickup', 'out_for_delivery'];
+      var runningOrders = [], deliveredOrders = [], cashCollected = 0;
+      rows_('Orders').forEach(function (o) {
+        if (o.driver_id === '' || o.driver_id == null || num_(o.driver_id) !== num_(drvMe.id)) return;
+        var st = String(o.status || 'new');
+        var pm = String(o.payment_method || 'cash');
+        var isCash = pm === 'cash';
+        var collect = isCash ? num_(o.total) : 0;
+        if (runningSt.indexOf(st) !== -1) {
+          var rawItems = [];
+          try { rawItems = JSON.parse(o.items || '[]'); } catch (eItems) { rawItems = []; }
+          // أصناف من غير سعر إطلاقًا: السائق بيجهز/بيوصل، مش بيبيع.
+          var drvItems = rawItems.map(function (it) {
+            var prod = prodById[num_(it.id)];
+            return { id: num_(it.id), name: String(it.name || (prod ? prod.name : '') || ''), qty: num_(it.qty, 1),
+              image_url: (prod && prod.image_url) ? String(prod.image_url) : null, preorder: bool_(it.preorder) };
+          });
+          runningOrders.push({ id: num_(o.id), status: st, created_at: o.created_at, items: drvItems,
+            customer_name: String(o.customer_name || ''), phone: normPhone_(o.phone),
+            address: String(o.address || ''), notes: String(o.notes || ''),
+            payment_method: pm, collect_amount: collect, is_cash: isCash, _t: new Date(o.created_at).getTime() || 0 });
+        } else if (st === 'delivered') {
+          // «مسلّم النهاردة» بيتحسب من out_at (أقرب وقت لخروج الطلب للتسليم، ومفيش
+          // عمود delivered_at)، ولو out_at فاضي (طلب قديم/اتسلّم من المالك مباشرة)
+          // بنرجع لـ created_at. اليوم بتوقيت القاهرة.
+          var basis = o.out_at || o.created_at;
+          if (cairoDay_(basis) !== todayCairo) return;
+          cashCollected += collect;
+          // مختصر بس: لا اسم ولا تليفون ولا عنوان ولا أصناف بعد التسليم.
+          deliveredOrders.push({ id: num_(o.id), status: st, created_at: o.created_at,
+            payment_method: pm, collect_amount: collect, _t: new Date(basis).getTime() || 0 });
+        }
+        // cancelled (وأي حالة تانية) ما بتظهرش للسائق.
+      });
+      runningOrders.sort(function (a, b) { return (a._t - b._t) || (a.id - b.id); }); // الأقدم أولًا
+      deliveredOrders.sort(function (a, b) { return (b._t - a._t) || (b.id - a.id); }); // الأحدث أولًا
+      runningOrders.forEach(function (o) { delete o._t; });
+      deliveredOrders.forEach(function (o) { delete o._t; });
+      return json_({ ok: true, data: {
+        driver_name: String(drvMe.name || ''),
+        running_orders: runningOrders,
+        delivered_orders: deliveredOrders,
+        settlement: { delivered_today: deliveredOrders.length, running: runningOrders.length, cash_collected: cashCollected }
+      } });
+    }
+    if (action === 'setDriverOrderStatus') {
+      lock = lock_();
+      var drvMe2 = driverAuth_(body.driver_token);
+      if (!drvMe2) return json_({ ok: false, error: 'انتهت الجلسة، ادخل تاني' });
+      var drvOrd = findRowById_('Orders', body.id);
+      // طلب مش معيّن له = «مش موجود» من غير كشف إنه موجود أصلًا أو بتاع مين.
+      if (!drvOrd || drvOrd.driver_id === '' || drvOrd.driver_id == null || num_(drvOrd.driver_id) !== num_(drvMe2.id)) {
+        return json_({ ok: false, error: 'الطلب مش موجود' });
+      }
+      // انتقالات صارمة بس: لا قفز ولا رجوع ولا إلغاء من السائق.
+      var curSt = String(drvOrd.status || 'new');
+      var nextSt = String(body.status || '');
+      var allowedNext = (curSt === 'new' || curSt === 'preparing') ? 'ready_for_pickup'
+        : curSt === 'ready_for_pickup' ? 'out_for_delivery'
+        : curSt === 'out_for_delivery' ? 'delivered' : '';
+      if (!allowedNext || nextSt !== allowedNext) {
+        return json_({ ok: false, error: 'الانتقال ده مش مسموح من حالة الطلب الحالية' });
+      }
+      ensureOrderDriverCols_();
+      sheet_('Orders').getRange(drvOrd._row, 9).setValue(nextSt);
+      if (nextSt === 'out_for_delivery') sheet_('Orders').getRange(drvOrd._row, 16).setValue(now_());
+      return json_({ ok: true, data: { id: num_(drvOrd.id), status: nextSt } });
+    }
+
     // ---- authed actions ----
     var me = auth_(body.token);
     if (!me) return json_({ ok: false, error: 'انتهت الجلسة، ادخل تاني' });
@@ -403,7 +534,7 @@ function doPost(e) {
       if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
       var ord = findRowById_('Orders', body.id);
       if (!ord) return json_({ ok: false, error: 'الطلب مش موجود' });
-      var allowedSt = ['new', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'];
+      var allowedSt = ['new', 'preparing', 'ready_for_pickup', 'out_for_delivery', 'delivered', 'cancelled'];
       if (allowedSt.indexOf(String(body.status)) === -1) return json_({ ok: false, error: 'حالة طلب مش صح' });
       if (body.status === 'out_for_delivery' && !ord.driver_name) {
         return json_({ ok: false, error: 'عيّن سواق للطلب الأول قبل ما يخرج للتوصيل' });
@@ -434,13 +565,13 @@ function doPost(e) {
       if (dupDrv) return json_({ ok: false, error: 'الرقم ده متسجل لسواق تاني: ' + String(dupDrv.name || '') });
       if (action === 'addDriver') {
         var newDrvId = nextId_('Drivers');
-        sheet_('Drivers').appendRow([newDrvId, drvName, drvPhone, true, now_()]);
-        return json_({ ok: true, data: { id: newDrvId, name: drvName, phone: drvPhone, is_active: true } });
+        sheet_('Drivers').appendRow([newDrvId, drvName, drvPhone, true, now_(), '']);
+        return json_({ ok: true, data: { id: newDrvId, name: drvName, phone: drvPhone, is_active: true, has_code: false } });
       }
       var drvRow = findRowById_('Drivers', body.id);
       if (!drvRow) return json_({ ok: false, error: 'السواق مش موجود' });
       sheet_('Drivers').getRange(drvRow._row, 2, 1, 2).setValues([[drvName, drvPhone]]);
-      return json_({ ok: true, data: { id: num_(body.id), name: drvName, phone: drvPhone, is_active: bool_(drvRow.is_active) } });
+      return json_({ ok: true, data: { id: num_(body.id), name: drvName, phone: drvPhone, is_active: bool_(drvRow.is_active), has_code: !!String(drvRow.code_hash || '').trim() } });
     }
     if (action === 'setDriverActive') {
       if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
@@ -449,6 +580,22 @@ function doPost(e) {
       lock = lock_();
       sheet_('Drivers').getRange(drvRow2._row, 4).setValue(body.is_active ? true : false);
       return json_({ ok: true });
+    }
+    if (action === 'setDriverCode') {
+      if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });
+      // code:'' صراحةً = إلغاء الكود (مسح الهاش، الدخول والتوكن القديم بيترفضوا بعدها).
+      // code مش مبعوت أصلًا أو مش 4-8 أرقام = خطأ، من غير ما نمس الهاش الحالي.
+      if (body.code === undefined) return json_({ ok: false, error: 'الكود لازم يكون من 4 لـ 8 أرقام' });
+      var drvCode = String(body.code == null ? '' : body.code).trim();
+      if (drvCode !== '' && !/^[0-9]{4,8}$/.test(drvCode)) {
+        return json_({ ok: false, error: 'الكود لازم يكون من 4 لـ 8 أرقام' });
+      }
+      lock = lock_();
+      ensureDriversSheet_();
+      var drvRowCode = findRowById_('Drivers', body.id);
+      if (!drvRowCode) return json_({ ok: false, error: 'السواق مش موجود' });
+      sheet_('Drivers').getRange(drvRowCode._row, 6).setValue(drvCode === '' ? '' : sha256_(num_(drvRowCode.id) + ':' + drvCode));
+      return json_({ ok: true, data: { id: num_(drvRowCode.id), has_code: drvCode !== '' } });
     }
     if (action === 'deleteDriver') {
       if (!isOwner) return json_({ ok: false, error: 'للمالك بس' });

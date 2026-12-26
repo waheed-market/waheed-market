@@ -308,6 +308,11 @@
   .btn-cancel{background:var(--surface2);color:var(--danger);border:1.5px solid var(--danger)!important}
   .st-out_for_delivery{background:#fff3d6;color:#9a6200}
   .btn-out{background:#f59e0b;color:#fff}
+  .st-ready_for_pickup{background:#DCEEFF;color:#0B5394}
+  .btn-ready{background:#0E7C86;color:#fff}
+  @media (prefers-color-scheme: dark){.st-ready_for_pickup{background:#12314D;color:#8FC7FF}.st-out_for_delivery{background:#4A3A10;color:#FFD27A}}
+  .drv-code-box{border:1.5px dashed var(--line);border-radius:12px;padding:.65rem .7rem;margin-top:.6rem;background:var(--surface2)}
+  .drv-code-box input{width:100%;padding:.6rem .75rem;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font-size:1.05rem;font-weight:800}
   .driver-box{border:1.5px dashed var(--line);border-radius:12px;padding:.6rem .7rem;margin-top:.6rem;background:var(--surface2)}
   .driver-box .db-title{font-weight:900;margin-bottom:.45rem}
   .driver-row{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center}
@@ -745,6 +750,9 @@ function myOrderCardHtml(orderId){
   }
   if (d && d.status === "cancelled") {
     return '<div class="db-main">🧾 آخر طلب ليك: #' + esc(orderId) + '</div><div class="db-sub">الطلب ده اتلغى. لو عايز تطلب تاني إحنا جاهزين 🛒</div>';
+  }
+  if (d && d.status === "ready_for_pickup") {
+    return '<div class="db-main">✅ طلبك #' + esc(orderId) + ' جاهز وهيخرج للتوصيل</div><div class="db-sub">جهّز نفسك للاستلام 🚴 هنوصّله في مواعيد التوصيل (12 ظهرًا – 7 مساءً)</div>';
   }
   if (d && d.status === "preparing") {
     return '<div class="db-main">👨‍🍳 طلبك #' + esc(orderId) + ' بيتجهز دلوقتي</div><div class="db-sub">هنوصّله في مواعيد التوصيل (12 ظهرًا – 7 مساءً) 🚴</div>';
@@ -1954,7 +1962,7 @@ function pickedKey(oid){ return "wm_picked_" + oid; }
 function getPicked(oid){ try { return JSON.parse(localStorage.getItem(pickedKey(oid)) || "{}"); } catch(e){ return {}; } }
 function setPicked(oid, map){ try { localStorage.setItem(pickedKey(oid), JSON.stringify(map)); } catch(e){} }
 function orderStatusLabel(st){
-  return st === "preparing" ? "قيد التجهيز" : st === "out_for_delivery" ? "🛵 خرج للتوصيل" : st === "delivered" ? "تم التوصيل" : st === "cancelled" ? "ملغي" : "جديد";
+  return st === "preparing" ? "قيد التجهيز" : st === "ready_for_pickup" ? "✅ جاهز للخروج" : st === "out_for_delivery" ? "🛵 خرج للتوصيل" : st === "delivered" ? "تم التوصيل" : st === "cancelled" ? "ملغي" : "جديد";
 }
 /* صورة مصغّرة لصنف في سطر التجهيز — عشان صاحب المحل يشوف صورة المنتج مع الطلب وميتلغبطش بين الأصناف المتشابهة (قرار 2026-11-28) */
 function pickThumb(e){
@@ -2033,7 +2041,7 @@ function driverSettlement(driverId, orders, todayStr){
     if (day !== todayStr) return;
     assigned++;
     if (o.status === "delivered") { delivered++; if (o.payment_method === "cash") cash += Number(o.total) || 0; }
-    else if (o.status === "out_for_delivery") running++;
+    else if (o.status === "out_for_delivery" || o.status === "ready_for_pickup") running++;
   });
   return { assigned: assigned, delivered: delivered, running: running, cash: cash };
 }
@@ -2048,7 +2056,12 @@ function renderAdminDrivers(body){
   var editing = null;
   state.drivers.forEach(function(d){ if (Number(d.id) === Number(state.editingDriverId)) editing = d; });
   var todayStr = cairoDateStr(new Date().toISOString());
-  var html = '<div class="adm-card"><b>' + (editing ? "✏️ تعديل سواق: " + esc(editing.name) : "➕ إضافة سواق جديد") + '</b>'
+  /* رابط صفحة السائق — وحيد ينسخه ويبعته للسواقين، وكل سواق يدخل برقمه وكوده */
+  var html = '<div class="adm-card"><b>📱 صفحة السائق</b>'
+    + '<div class="sub" style="margin-top:.4rem;line-height:1.7">ابعت الرابط ده لكل سواق، واضبطله كود دخول من زرار «🔑 ضبط كود الدخول» تحت اسمه — هيدخل برقم تليفونه والكود ويشوف طلباته بس.</div>'
+    + '<div class="sub" dir="ltr" style="text-align:right;font-weight:900;margin-top:.35rem">https://waheed-market.vercel.app/driver.html</div>'
+    + '<div class="adm-actions"><button type="button" class="btn-done" id="drvCopyLink">📋 نسخ رابط صفحة السائق</button></div></div>';
+  html += '<div class="adm-card"><b>' + (editing ? "✏️ تعديل سواق: " + esc(editing.name) : "➕ إضافة سواق جديد") + '</b>'
     + '<div class="field" style="margin-top:.6rem"><label>اسم السواق</label><input id="drvName" type="text" placeholder="مثال: أحمد" value="' + (editing ? esc(editing.name) : "") + '"></div>'
     + '<div class="field"><label>رقم تليفونه (واتساب)</label><input id="drvPhone" type="tel" placeholder="01xxxxxxxxx" dir="ltr" style="text-align:right" value="' + (editing ? esc(editing.phone) : "") + '"></div>'
     + '<div class="adm-actions"><button type="button" class="btn-done" id="drvSave">' + (editing ? "💾 حفظ التعديل" : "➕ ضيف السواق") + '</button>'
@@ -2058,15 +2071,30 @@ function renderAdminDrivers(body){
   } else {
     html += '<h2 class="sec-title">🛵 سواقينك (' + state.drivers.length + ') — تسوية النهاردة</h2>' + state.drivers.map(function(d){
       var s = driverSettlement(d.id, state.orders, todayStr);
+      /* شارة الكود وزراره بيظهروا بس لو الخلفية بترجع has_code (v11) — القديمة متتكسرش */
+      var codeBadge = (typeof d.has_code === "undefined") ? ""
+        : (d.has_code ? ' <span class="status-pill st-delivered">🔑 له كود دخول</span>'
+                      : ' <span class="status-pill st-cancelled">لسه من غير كود</span>');
+      var codeBtn = (typeof d.has_code === "undefined") ? ""
+        : '<button type="button" class="btn-ready" data-drvcode="' + d.id + '">🔑 ضبط كود الدخول</button>';
+      var codeBox = (typeof d.has_code === "undefined") ? ""
+        : '<div class="drv-code-box hidden" id="drvCodeBox-' + d.id + '">'
+          + '<div class="sub" style="margin-bottom:.45rem;line-height:1.7">اكتب كود دخول جديد لـ ' + esc(d.name) + ' — أرقام من 4 لـ 8 أرقام. الكود مش هيظهر تاني بعد الحفظ، فبلّغه بيه بنفسك.</div>'
+          + '<input id="drvCodeInput-' + d.id + '" type="password" inputmode="numeric" autocomplete="off" placeholder="••••" dir="ltr" style="text-align:right" aria-label="كود دخول السائق">'
+          + '<div class="adm-actions"><button type="button" class="btn-done" data-drvcodesave="' + d.id + '">💾 حفظ الكود</button>'
+          + (d.has_code ? '<button type="button" class="btn-cancel" data-drvcodeclear="' + d.id + '">🚫 إلغاء الكود الحالي</button>' : '')
+          + '</div></div>';
       return '<div class="adm-card"><div class="adm-row"><div class="adm-info"><b>🛵 ' + esc(d.name) + '</b>'
         + (d.is_active ? ' <span class="status-pill st-delivered">مفعّل ✅</span>' : ' <span class="status-pill st-cancelled">موقوف ⏸️</span>')
+        + codeBadge
         + '<div class="sub">📞 <a href="tel:' + esc(d.phone) + '" style="color:inherit">' + esc(d.phone) + '</a> — <a href="https://wa.me/' + waIntl(d.phone) + '" target="_blank" rel="noopener">واتساب 💬</a></div>'
-        + '<div class="sub">🧾 النهاردة: سلّم ' + s.delivered + ' طلب — معاه دلوقتي ' + s.running + ' طلب خارج — 💵 حصّل كاش ' + money(s.cash) + '</div></div></div>'
+        + '<div class="sub">🧾 النهاردة: سلّم ' + s.delivered + ' طلب — جاري معاه ' + s.running + ' طلب — 💵 حصّل كاش ' + money(s.cash) + '</div></div></div>'
         + '<div class="adm-actions">'
+        + codeBtn
         + '<button type="button" class="' + (d.is_active ? "btn-cancel" : "btn-done") + '" data-drvtoggle="' + d.id + '">' + (d.is_active ? "⏸️ إيقاف" : "✅ تفعيل") + '</button>'
         + '<button type="button" class="btn-prep" data-drvedit="' + d.id + '">✏️ تعديل</button>'
         + '<button type="button" class="btn-cancel" data-drvdel="' + d.id + '">🗑️ حذف</button>'
-        + '</div></div>';
+        + '</div>' + codeBox + '</div>';
     }).join("");
   }
   body.innerHTML = html;
@@ -2112,6 +2140,54 @@ function renderAdminDrivers(body){
       }).catch(function(e){ toast("⚠️ " + e.message); refreshAdminData(); });
     });
   });
+  /* نسخ رابط صفحة السائق عشان يتبعت للسواقين */
+  var copyLinkBtn = $("drvCopyLink");
+  if (copyLinkBtn) copyLinkBtn.addEventListener("click", function(){
+    var link = "https://waheed-market.vercel.app/driver.html";
+    var done = function(){ toast("اتنسخ رابط صفحة السائق ✅ ابعته للسواقين واتساب"); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(done, done);
+    else {
+      var ta = document.createElement("textarea"); ta.value = link; document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); } catch(e){} ta.remove(); done();
+    }
+  });
+  /* ضبط / إلغاء كود دخول السائق — الكود مبيظهرش بعد الحفظ أبدًا */
+  btns = body.querySelectorAll("[data-drvcode]");
+  for (i = 0; i < btns.length; i++) btns[i].addEventListener("click", function(){
+    var box = $("drvCodeBox-" + this.getAttribute("data-drvcode"));
+    if (!box) return;
+    box.classList.toggle("hidden");
+    if (!box.classList.contains("hidden")) {
+      var inp = box.querySelector("input");
+      if (inp) inp.focus();
+    }
+  });
+  btns = body.querySelectorAll("[data-drvcodesave]");
+  for (i = 0; i < btns.length; i++) btns[i].addEventListener("click", function(){
+    var id = Number(this.getAttribute("data-drvcodesave"));
+    var d = state.drivers.filter(function(x){ return Number(x.id) === id; })[0];
+    var inp = $("drvCodeInput-" + id);
+    var code = (inp ? inp.value : "").replace(/[٠-٩]/g, function(c){ return "٠١٢٣٤٥٦٧٨٩".indexOf(c); }).trim();
+    if (!/^[0-9]{4,8}$/.test(code)) { toast("الكود لازم يكون أرقام من 4 لـ 8 أرقام 🙏"); return; }
+    confirmBox("تضبط كود دخول جديد للسواق «" + (d ? d.name : "") + "»؟ الكود مكوّن من " + code.length + " أرقام ومش هيظهر بعد الحفظ — بلّغه بيه بنفسك.", "🔑 أيوه، اضبط الكود", function(){
+      rawApi("setDriverCode", { id: id, code: code }, true).then(function(){
+        if (inp) inp.value = "";
+        toast("اتضبط كود دخول " + (d ? d.name : "السواق") + " ✅ بلّغه بيه وابعتله رابط صفحة السائق");
+        refreshAdminData();
+      }).catch(function(e){ toast("⚠️ " + e.message); refreshAdminData(); });
+    });
+  });
+  btns = body.querySelectorAll("[data-drvcodeclear]");
+  for (i = 0; i < btns.length; i++) btns[i].addEventListener("click", function(){
+    var id = Number(this.getAttribute("data-drvcodeclear"));
+    var d = state.drivers.filter(function(x){ return Number(x.id) === id; })[0];
+    confirmBox("تلغي كود دخول السواق «" + (d ? d.name : "") + "»؟ مش هيقدر يدخل صفحة السائق لحد ما تضبطله كود جديد.", "🚫 أيوه، إلغاء الكود", function(){
+      rawApi("setDriverCode", { id: id, code: "" }, true).then(function(){
+        toast("اتلغى كود دخول " + (d ? d.name : "السواق") + " 🚫");
+        refreshAdminData();
+      }).catch(function(e){ toast("⚠️ " + e.message); refreshAdminData(); });
+    });
+  });
 }
 /* رسائل واتساب السواق والعميل — زرار يضغطه صاحب المحل، مفيش إرسال تلقائي.
    ممنوع ذكر أي عمل توصيل خارجي؛ تأكيد الطلب دايمًا من التطبيق أو رقم المتجر. */
@@ -2143,7 +2219,8 @@ function renderAdminOrders(body){
   /* الطلبات اللي اتسلمت لوحدها: فلتر فوق القائمة، والافتراضي الطلبات الجارية */
   var f = state.ordersFilter || "active";
   function cnt(fn){ return state.orders.filter(fn).length; }
-  var chips = [["active","🧾 الطلبات الجارية",cnt(function(o){return o.status==="new"||o.status==="preparing"||o.status==="out_for_delivery";})],
+  var chips = [["active","🧾 الطلبات الجارية",cnt(function(o){return o.status==="new"||o.status==="preparing"||o.status==="ready_for_pickup"||o.status==="out_for_delivery";})],
+               ["ready_for_pickup","✅ جاهز للخروج",cnt(function(o){return o.status==="ready_for_pickup";})],
                ["out_for_delivery","🛵 خرج للتوصيل",cnt(function(o){return o.status==="out_for_delivery";})],
                ["delivered","✅ طلبات تم تسليمها",cnt(function(o){return o.status==="delivered";})],
                ["cancelled","ملغية",cnt(function(o){return o.status==="cancelled";})],
@@ -2152,7 +2229,7 @@ function renderAdminOrders(body){
     return '<button type="button" data-ofilter="'+c[0]+'" style="border:1.5px solid var(--line);border-radius:999px;padding:.35rem .8rem;font-weight:900;cursor:pointer;background:'+(f===c[0]?'var(--brand)':'transparent')+';color:'+(f===c[0]?'#fff':'inherit')+'">'+c[1]+' ('+c[2]+')</button>';
   }).join("") + '</div>';
   var shown = state.orders.filter(function(o){
-    return f==="all" ? true : f==="active" ? (o.status==="new"||o.status==="preparing"||o.status==="out_for_delivery") : o.status===f;
+    return f==="all" ? true : f==="active" ? (o.status==="new"||o.status==="preparing"||o.status==="ready_for_pickup"||o.status==="out_for_delivery") : o.status===f;
   });
   if (!shown.length) { body.innerHTML = chipsHtml + '<div class="empty-msg">مفيش طلبات في القسم ده 📭</div>'; bindOrderFilter(body); return; }
   body.innerHTML = chipsHtml + shown.map(function(o){
@@ -2197,7 +2274,12 @@ function renderAdminOrders(body){
     var actions = "";
     if (o.status === "new") actions = '<div class="adm-actions"><button type="button" class="btn-prep" data-st="preparing" data-oid="'+o.id+'">👨‍🍳 بدء التجهيز</button><button type="button" class="btn-cancel" data-st="cancelled" data-oid="'+o.id+'">إلغاء الطلب</button></div>';
     else if (o.status === "preparing") actions = '<div class="adm-actions">'
+      + '<button type="button" class="btn-ready" data-st="ready_for_pickup" data-oid="'+o.id+'">✅ جاهز للخروج</button>'
       + (o.driver_name ? '<button type="button" class="btn-out" data-st="out_for_delivery" data-oid="'+o.id+'">🛵 خرج للتوصيل مع '+esc(o.driver_name)+'</button>' : "")
+      + '<button type="button" class="btn-done" data-st="delivered" data-oid="'+o.id+'">✅ تم التوصيل</button><button type="button" class="btn-cancel" data-st="cancelled" data-oid="'+o.id+'">إلغاء الطلب</button></div>';
+    else if (o.status === "ready_for_pickup") actions = '<div class="adm-actions">'
+      + (o.driver_name ? '<button type="button" class="btn-out" data-st="out_for_delivery" data-oid="'+o.id+'">🛵 خرج للتوصيل مع '+esc(o.driver_name)+'</button>' : "")
+      + '<button type="button" class="btn-prep" data-st="preparing" data-oid="'+o.id+'">↩️ رجّعه تجهيز</button>'
       + '<button type="button" class="btn-done" data-st="delivered" data-oid="'+o.id+'">✅ تم التوصيل</button><button type="button" class="btn-cancel" data-st="cancelled" data-oid="'+o.id+'">إلغاء الطلب</button></div>';
     else if (o.status === "out_for_delivery") actions = '<div class="adm-actions"><button type="button" class="btn-done" data-st="delivered" data-oid="'+o.id+'">✅ تم التوصيل</button><button type="button" class="btn-cancel" data-st="cancelled" data-oid="'+o.id+'">إلغاء الطلب</button></div>';
     /* صندوق السواق: تعيين من المفعّلين + زرارا واتساب (للسواق عند التعيين، وللعميل بعد الخروج) */
@@ -2261,7 +2343,7 @@ function renderAdminOrders(body){
     this.disabled = true;
     api("setOrderStatus", { id: id, status: st }).then(function(){
       if (st === "delivered" || st === "cancelled") { try { localStorage.removeItem(pickedKey(id)); } catch(e){} }
-      toast(st === "delivered" ? "تم توصيل الطلب ✅" : st === "cancelled" ? "اتلغى الطلب" : st === "out_for_delivery" ? "الطلب خرج للتوصيل 🛵 بلّغ العميل من زرار الواتساب" : "الطلب بقى قيد التجهيز 👨‍🍳");
+      toast(st === "delivered" ? "تم توصيل الطلب ✅" : st === "cancelled" ? "اتلغى الطلب" : st === "out_for_delivery" ? "الطلب خرج للتوصيل 🛵 بلّغ العميل من زرار الواتساب" : st === "ready_for_pickup" ? "الطلب بقى جاهز للخروج ✅" : "الطلب بقى قيد التجهيز 👨‍🍳");
       refreshAdminData();
     }).catch(function(e){ toast("⚠️ " + e.message); refreshAdminData(); });
   });
