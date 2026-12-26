@@ -301,6 +301,13 @@
   .pick-progress{display:block!important;font-weight:900;color:var(--brand);padding:.35rem 0 0!important}
   .pick-progress.ready{color:var(--brand)}
   .store-tag{display:inline-block;font-size:.78rem;font-weight:700;color:var(--brand);background:color-mix(in srgb, var(--brand) 12%, transparent);border-radius:999px;padding:.05rem .45rem;margin-inline-start:.25rem;white-space:nowrap}
+  .acc-order{border-top:1.5px dashed var(--line);padding:.45rem 0}
+  .acc-order .acc-order-line{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+  .acc-order .acc-order-line span{flex:1}
+  .acc-order button{border:none;border-radius:10px;padding:.45rem .8rem;font-weight:900;cursor:pointer;background:var(--brand);color:#fff;font-size:.88rem;min-height:2.5rem}
+  .acc-order-details{background:var(--surface2);border-radius:10px;padding:.6rem .75rem;margin-top:.45rem;line-height:1.85}
+  .acc-order-details .acc-item{display:flex;align-items:center;gap:.5rem;padding:.2rem 0}
+  .acc-order-details .acc-item .pick-name{flex:1;text-align:right}
   .adm-actions{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}
   .adm-actions button{flex:1;border:none;border-radius:10px;padding:.55rem;font-weight:900;cursor:pointer;min-height:2.7rem;font-size:.92rem}
   .btn-prep{background:var(--accent);color:#fff}
@@ -2060,6 +2067,69 @@ function mgrDayLabel(dayStr){
   try { return new Date(dayStr + "T12:00:00Z").toLocaleDateString("ar-EG", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }); }
   catch(e){ return dayStr; }
 }
+/* تفاصيل طلب كاملة من داخل كارت حساب السائق (المالك بس، طلب وحيد
+   2026-12-26: «بمشاكل طلبتوا بكل حاجه تخص اي طلب لو حبيت ارجعوا»).
+   البيانات من الطلبات والشكاوى المحملة أصلًا في المدير — من غير endpoints. */
+function accFmtWhen(v){
+  if (!v) return "";
+  try { return new Date(v).toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" }); }
+  catch(e){ return String(v); }
+}
+function accOrderFeedbackHtml(orderId){
+  var fb = (state.feedback || []).filter(function(f){ return Number(f.order_id) === Number(orderId); });
+  if (!fb.length) return '<div>📣 الشكاوى والمشاكل: لا توجد شكاوى مرتبطة بالطلب ده ✅</div>';
+  return '<div><b>📣 الشكاوى والمشاكل المرتبطة بالطلب (' + fb.length + '):</b></div>' + fb.map(function(f){
+    var isComplaint = String(f.kind || "").indexOf("شكوى") !== -1 || f.kind === "complaint";
+    return '<div style="border-top:1px dashed var(--line);padding:.3rem 0">'
+      + (isComplaint ? "📣 شكوى" : "💡 اقتراح") + ' #' + esc(f.id)
+      + (f.category ? ' — 📌 ' + esc(f.category) : '')
+      + ' — <b>' + (f.status === "done" ? "تمت المعالجة ✅" : "جديدة ⏳") + '</b>'
+      + '<br>👤 ' + esc(f.name || "من غير اسم")
+      + (f.phone ? ' • 📞 <a href="tel:' + esc(f.phone) + '" style="color:inherit">' + esc(f.phone) + '</a>' : '')
+      + (f.created_at ? ' • ' + esc(accFmtWhen(f.created_at)) : '')
+      + '<br>📝 ' + esc(f.message || "") + '</div>';
+  }).join("");
+}
+function accOrderDetailsHtml(o, wage){
+  var full = (state.orders || []).filter(function(x){ return Number(x.id) === Number(o.id); })[0];
+  var payLine = o.is_cash
+    ? '💵 الدفع: كاش عند الاستلام — السائق حصّل <b>' + money(o.collect_amount) + '</b>'
+    : '💳 الدفع: ' + esc(payLabel(o.payment_method)) + ' (إلكتروني) — السائق محصّلش كاش';
+  var wageLine = '<div>🛵 أجرة السائق على الطلب ده: <b>' + money(wage) + '</b></div>';
+  if (!full) {
+    return '<div class="acc-order-details"><div>🧾 طلب #' + esc(o.id) + ' — ' + esc(mgrDayLabel(o.day)) + '</div>'
+      + '<div>' + payLine + '</div>' + wageLine
+      + '<div>تفاصيل الطلب الكاملة مش موجودة في قائمة الطلبات المحملة دلوقتي — افتح تبويب الطلبات ودوّر على طلب #' + esc(o.id) + '.</div>'
+      + accOrderFeedbackHtml(o.id) + '</div>';
+  }
+  var items = [];
+  try { items = JSON.parse(full.items || "[]"); } catch(e){}
+  var addr = String(full.address || "");
+  var maps = addr.match(/https:\/\/www\.google\.com\/maps\?q=[0-9.,-]+/);
+  var addrText = addr.replace(/\n?📍 الموقع على خرائط جوجل: https:\/\/www\.google\.com\/maps\?q=[0-9.,-]+/g, "").trim();
+  var itemsHtml = items.length ? items.map(function(it, i){
+    return '<div class="acc-item">' + pickThumb({ p: productById(Number(it.id)) })
+      + '<span class="pick-name">' + (i + 1) + ') ' + esc(it.name) + ' × ' + fmt(it.qty) + (it.preorder ? ' 📦 هنوفره' : '') + '</span>'
+      + '<span>' + money(Number(it.price) * Number(it.qty)) + '</span></div>';
+  }).join("") : '<div>مفيش أصناف مسجلة في الطلب ده.</div>';
+  return '<div class="acc-order-details">'
+    + '<div><b>🧾 طلب #' + esc(full.id) + '</b> — الحالة: <b>' + esc(orderStatusLabel(full.status)) + '</b>'
+    + (full.driver_name ? ' — 🛵 السائق: ' + esc(full.driver_name) : '') + '</div>'
+    + '<div>👤 العميل: ' + esc(full.customer_name || "")
+    + (full.phone ? ' • 📞 <a href="tel:' + esc(full.phone) + '" style="color:inherit">' + esc(full.phone) + '</a>'
+        + ' • <a href="https://wa.me/' + waIntl(full.phone) + '" target="_blank" rel="noopener">واتساب 💬</a>' : '') + '</div>'
+    + '<div>📍 العنوان: ' + esc(addrText)
+    + (maps ? ' • <a href="' + esc(maps[0]) + '" target="_blank" rel="noopener">🗺️ رابط الموقع على خرائط جوجل</a>' : '') + '</div>'
+    + '<div>🧺 الأصناف:</div>' + itemsHtml
+    + '<div>' + payLine + '</div>'
+    + '<div>🧾 إجمالي الطلب (شامل التوصيل): <b>' + money(full.total) + '</b></div>'
+    + wageLine
+    + '<div>🕐 اتعمل الطلب: ' + esc(accFmtWhen(full.created_at))
+    + (full.out_at ? '<br>🛵 خرج للتوصيل: ' + esc(accFmtWhen(full.out_at)) : '') + '</div>'
+    + '<div>📝 ملاحظات الطلب: ' + (full.notes ? esc(full.notes) : 'لا توجد ملاحظات') + '</div>'
+    + accOrderFeedbackHtml(full.id)
+    + '</div>';
+}
 /* حسابات السائقين الأسبوعية (المالك بس): أجرة 30 على كل طلب مسلّم، أسبوع
    سبت–جمعة والمحاسبة كل جمعة، تعليم السداد عشان الأسبوع ميتحسبش مرتين. */
 function driverAccountsHtml(){
@@ -2086,10 +2156,15 @@ function driverAccountsHtml(){
       : 'الصافي: <b>صفر</b> — مفيش فلوس تتبادل';
     var settled = d.settled || {};
     var ordersList = (d.orders && d.orders.length)
-      ? '<div class="sub" style="margin-top:.45rem;line-height:1.9">' + d.orders.map(function(o){
-          return '✅ طلب #' + esc(o.id) + ' — ' + esc(mgrDayLabel(o.day)) + ' — '
-            + (o.is_cash ? '💵 كاش حصّل ' + money(o.collect_amount) : 'إلكتروني (' + esc(payLabel(o.payment_method)) + ')');
-        }).join("<br>") + '</div>'
+      ? '<div class="sub" style="margin-top:.45rem;line-height:1.9">'
+        + '<div><b>🧾 طلبات الأسبوع المسلّمة — دوس «تفاصيل الطلب» عشان ترجع لأي طلب بكل حاجته ومشاكله:</b></div>'
+        + d.orders.map(function(o){
+          var boxId = "accOrder-" + d.driver_id + "-" + o.id;
+          return '<div class="acc-order"><div class="acc-order-line"><span>✅ طلب #' + esc(o.id) + ' — ' + esc(mgrDayLabel(o.day)) + ' — '
+            + (o.is_cash ? '💵 كاش حصّل ' + money(o.collect_amount) : 'إلكتروني (' + esc(payLabel(o.payment_method)) + ')')
+            + '</span><button type="button" data-accorder="' + boxId + '">🔍 تفاصيل الطلب</button></div>'
+            + '<div id="' + boxId + '" class="hidden">' + accOrderDetailsHtml(o, d.wage_per_order) + '</div></div>';
+        }).join("") + '</div>'
       : '<div class="sub" style="margin-top:.45rem">مفيش طلبات مسلّمة في الأسبوع ده.</div>';
     return '<div class="adm-card"><div class="adm-row"><div class="adm-info"><b>🛵 ' + esc(d.driver_name) + '</b>'
       + (d.is_active ? '' : ' <span class="status-pill st-cancelled">موقوف ⏸️</span>')
@@ -2250,6 +2325,14 @@ function renderAdminDrivers(body){
         refreshAdminData();
       }).catch(function(e){ toast("⚠️ " + e.message); refreshAdminData(); });
     });
+  });
+  /* حسابات السائقين: فتح/طي تفاصيل أي طلب من كارت حساب السائق */
+  btns = body.querySelectorAll("[data-accorder]");
+  for (i = 0; i < btns.length; i++) btns[i].addEventListener("click", function(){
+    var box = $(this.getAttribute("data-accorder"));
+    if (!box) return;
+    box.classList.toggle("hidden");
+    this.textContent = box.classList.contains("hidden") ? "🔍 تفاصيل الطلب" : "🔼 اقفل التفاصيل";
   });
   /* حسابات السائقين: تبديل الأسبوع + تعليم/إلغاء المحاسبة والسداد */
   btns = body.querySelectorAll("[data-accweek]");
