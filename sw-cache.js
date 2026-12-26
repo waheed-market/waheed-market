@@ -4,7 +4,7 @@
    and never touches push / notificationclick events (OneSignal owns those).
    /driver.html (وضع السائق) في القائمة عشان تفتح بسرعة على تليفون السائق؛
    بياناتها حية دايمًا (POST للخلفية مبيتخزنش)، والملف نفسه بيتجدد في الخلفية. */
-var CACHE = 'waheed-market-v16';
+var CACHE = 'waheed-market-v17';
 var SHELL = [
   '/',
  '/index.html', '/driver.html', '/catalog.json', '/manifest.json',

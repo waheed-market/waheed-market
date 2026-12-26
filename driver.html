@@ -163,6 +163,14 @@
   .acc-settled.yes{background:var(--brand-soft);border:2px solid var(--brand);color:var(--brand-dark)}
   @media (prefers-color-scheme: dark){.acc-settled.yes{color:var(--brand)}}
   .acc-settled.no{background:var(--surface2);border:1.5px dashed var(--line);color:var(--muted)}
+  .period-row{display:flex;gap:.45rem;margin-bottom:.8rem}
+  .period-row button{flex:1;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);border-radius:12px;padding:.65rem .3rem;font-weight:900;font-size:.98rem;cursor:pointer;min-height:3.1rem}
+  .period-row button.sel{background:var(--brand-dark);border-color:var(--brand-dark);color:#fff}
+  .period-ctl{display:flex;gap:.5rem;flex-wrap:wrap;align-items:flex-end;margin-bottom:.8rem}
+  .period-ctl .pf{flex:1;min-width:8.5rem}
+  .period-ctl label{display:block;font-weight:900;font-size:.9rem;margin-bottom:.3rem;color:var(--muted)}
+  .period-ctl input{width:100%;box-sizing:border-box;border:1.5px solid var(--line);border-radius:12px;padding:.65rem .6rem;font:inherit;font-weight:800;background:var(--surface);color:var(--ink);min-height:3.1rem}
+  .period-ctl .period-go{flex:0 0 auto;border:none;border-radius:12px;padding:.65rem 1.2rem;font-weight:900;font-size:1rem;cursor:pointer;min-height:3.1rem;background:var(--brand-dark);color:#fff}
 
   /* ---------- تأكيد + توست (نفس أسلوب المتجر) ---------- */
   .overlay{position:fixed;inset:0;background:rgba(25,15,5,.55);z-index:60;display:flex;align-items:flex-end;justify-content:center}
@@ -263,6 +271,10 @@ var state = {
   openOrderId: null,   // الطلب المفتوح في شاشة التفاصيل
   account: null,       // حساب الأسبوع المعروض (getDriverAccount)
   accountWeek: "",     // بداية الأسبوع المعروض (السبت) — فاضي = الأسبوع الحالي
+  accountMode: "week", // week أسبوعي | month شهري | custom من يوم ليوم
+  accountMonth: "",    // YYYY-MM للوضع الشهري
+  accountFrom: "", accountTo: "", // فترة مخصصة
+  accountRangePending: false, // الخلفية لسه قبل v13 (الفترة مش شغالة)
   accountLoading: false,
   busy: false,         // إرسال حالة شغال — نمنع التكرار وإعادة الرسم فوقه
   timer: null,
@@ -360,7 +372,7 @@ function showLogin(msg){
 function logout(msg){
   state.token = ""; state.driverName = "";
   state.orders = []; state.settlement = null;
-  state.account = null; state.accountWeek = "";
+  state.account = null; state.accountWeek = ""; state.accountMode = "week"; state.accountRangePending = false;
   try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(NAME_KEY); } catch (e) {}
   showLogin(msg || "");
 }
@@ -402,7 +414,7 @@ $("logoutBtn").addEventListener("click", function(){
 });
 $("refreshBtn").addEventListener("click", function(){
   refresh(true);
-  if (!$("accountView").classList.contains("hidden")) loadAccount(state.accountWeek, true);
+  if (!$("accountView").classList.contains("hidden")) loadAccount(null, true);
 });
 $("tabOrders").addEventListener("click", function(){ show("listView"); renderList(); });
 $("tabOrders2").addEventListener("click", function(){ show("listView"); renderList(); window.scrollTo({ top: 0 }); });
@@ -411,7 +423,7 @@ $("tabAccount2").addEventListener("click", openAccount);
 function openAccount(){
   show("accountView");
   window.scrollTo({ top: 0 });
-  loadAccount(state.accountWeek, false);
+  loadAccount(null, false);
 }
 
 /* ---------- جلب الطلبات ---------- */
@@ -732,18 +744,46 @@ function dayLabelAr(dayStr){
       { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
   } catch (e) { return dayStr; }
 }
+function cairoTodayStr(){
+  try { return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
+  catch (e) { return new Date().toISOString().slice(0, 10); }
+}
+function monthRange(ym){
+  var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
+  var last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { from: ym + "-01", to: ym + "-" + (last < 10 ? "0" : "") + last };
+}
+function accountRange(){
+  if (state.accountMode === "month") {
+    if (!state.accountMonth) state.accountMonth = cairoTodayStr().slice(0, 7);
+    return monthRange(state.accountMonth);
+  }
+  if (state.accountMode === "custom") {
+    if (!state.accountFrom) state.accountFrom = cairoTodayStr().slice(0, 8) + "01";
+    if (!state.accountTo) state.accountTo = cairoTodayStr();
+    return { from: state.accountFrom, to: state.accountTo };
+  }
+  return null;
+}
 function loadAccount(weekStart, manual){
   if (!state.token || state.accountLoading) return;
+  if (weekStart) state.accountWeek = weekStart;
+  var range = accountRange();
+  if (range && range.from > range.to) { toast("تاريخ البداية بعد تاريخ النهاية — بدّلهم 🙏"); return; }
   state.accountLoading = true;
   if (!state.account) {
     $("accountWrap").innerHTML = '<div class="loader"><div class="spinner"></div>بيحمّل حسابك…</div>';
   }
   var params = { driver_token: state.token };
-  if (weekStart) params.week_start = weekStart;
+  if (range) { params.date_from = range.from; params.date_to = range.to; }
+  else if (state.accountWeek) params.week_start = state.accountWeek;
   api("getDriverAccount", params).then(function(j){
     state.accountLoading = false;
     state.account = j.data || null;
-    if (state.account) state.accountWeek = state.account.week_start || "";
+    /* خلفية قبل v13 بتتجاهل الفترة وترجع الأسبوعي — منخفيش ده ولا نعرض
+       أرقام أسبوع على إنها أرقام الفترة */
+    state.accountRangePending = !!(range && state.account && state.account.date_from !== range.from);
+    if (state.account && !range) state.accountWeek = state.account.week_start || "";
     renderAccount();
     if (manual) toast("اتحدّث حسابك ✅");
   }).catch(function(e){
@@ -754,7 +794,7 @@ function loadAccount(weekStart, manual){
       + 'لو لسه مش شغالة، جرّب تاني بعد شوية — طلباتك شغالة عادي من تبويب «🧾 طلباتي».'
       + '<br><button type="button" class="big-btn btn-brand" style="margin-top:.9rem" id="accRetry">🔄 حاول تاني</button></div>';
     var rb = $("accRetry");
-    if (rb) rb.addEventListener("click", function(){ state.account = null; loadAccount(state.accountWeek, false); });
+    if (rb) rb.addEventListener("click", function(){ state.account = null; loadAccount(null, false); });
   });
 }
 function renderAccount(){
@@ -769,8 +809,40 @@ function renderAccount(){
       + (w.is_settled ? ' — ✅ اتحاسبت' : '') + '</span></button>';
   }).join("");
 
+  var isWeek = state.accountMode === "week";
+  var range = accountRange();
+  var periodRow = '<div class="period-row">'
+    + [["week", "📅 أسبوعي"], ["month", "🗓️ شهري"], ["custom", "🔍 من يوم ليوم"]].map(function(m){
+        return '<button type="button" data-accmode="' + m[0] + '"'
+          + (state.accountMode === m[0] ? ' class="sel"' : '') + '>' + m[1] + '</button>';
+      }).join("") + '</div>';
+  var periodCtl = "";
+  if (state.accountMode === "month") {
+    periodCtl = '<div class="period-ctl"><div class="pf"><label for="accMonth">اختار الشهر</label>'
+      + '<input type="month" id="accMonth" value="' + esc(state.accountMonth) + '"></div>'
+      + '<button type="button" class="period-go" id="accMonthGo">عرض</button></div>';
+  } else if (state.accountMode === "custom") {
+    periodCtl = '<div class="period-ctl"><div class="pf"><label for="accFrom">من يوم</label>'
+      + '<input type="date" id="accFrom" value="' + esc(state.accountFrom) + '"></div>'
+      + '<div class="pf"><label for="accTo">ليوم</label>'
+      + '<input type="date" id="accTo" value="' + esc(state.accountTo) + '"></div>'
+      + '<button type="button" class="period-go" id="accCustomGo">عرض</button></div>';
+  }
+  if (!isWeek && state.accountRangePending) {
+    $("accountWrap").innerHTML = '<h2 class="sec-title" style="margin-top:0">💰 حسابي والسداد</h2>'
+      + periodRow + periodCtl
+      + '<div class="empty-msg">🗓️ حساب الفترة (شهري / من يوم ليوم) بيجهز<br>'
+      + 'هيشتغل بعد تحديث الخلفية — الحساب الأسبوعي شغال عادي دلوقتي من زرار «📅 أسبوعي».</div>';
+    wireAccountControls();
+    return;
+  }
   var settled = a.settled || {};
-  var settledHtml = settled.is_settled
+  var settledHtml = !isWeek
+    ? (settled.is_settled
+        ? '<div class="acc-settled yes">✅ الفترة دي أسبوع اتحاسبت عليه'
+          + (settled.settled_at ? ' — بتاريخ ' + esc(dateTimeLabel(settled.settled_at)) : '') + '</div>'
+        : '<div class="acc-settled no">ℹ️ دي فترة مراجعة — تعليم السداد من الوضع الأسبوعي (المحاسبة كل جمعة)</div>')
+    : settled.is_settled
     ? '<div class="acc-settled yes">✅ اتحاسبت على الأسبوع ده'
       + (settled.settled_at ? ' — بتاريخ ' + esc(dateTimeLabel(settled.settled_at)) : '') + '</div>'
     : '<div class="acc-settled no">⏳ لسه ما اتحاسبتش على الأسبوع ده — المحاسبة كل يوم جمعة مع صاحب المتجر</div>';
@@ -793,26 +865,53 @@ function renderAccount(){
         return '<div class="done-row"><span class="dr-id">طلب #' + esc(o.id) + '</span>'
           + '<span class="dr-time">' + esc(dayLabelAr(o.day)) + '</span>' + pay + '</div>';
       }).join("")
-    : '<div class="empty-msg">مفيش طلبات مسلّمة في الأسبوع ده لسه 🛵</div>';
+    : '<div class="empty-msg">مفيش طلبات مسلّمة في ' + (isWeek ? 'الأسبوع ده' : 'الفترة دي') + ' لسه 🛵</div>';
 
+  var periodTitle = isWeek
+    ? '🧾 حساب الأسبوع — السبت ' + esc(dayLabelAr(a.week_start)) + ' لحد الجمعة ' + esc(dayLabelAr(a.week_end))
+    : '🧾 حساب الفترة — من ' + esc(dayLabelAr(a.date_from || (range && range.from)))
+      + ' لحد ' + esc(dayLabelAr(a.date_to || (range && range.to)));
   $("accountWrap").innerHTML =
     '<h2 class="sec-title" style="margin-top:0">💰 حسابي والسداد</h2>'
-    + '<div class="week-row">' + weekBtns + '</div>'
+    + periodRow + periodCtl
+    + (isWeek ? '<div class="week-row">' + weekBtns + '</div>' : '')
     + settledHtml
-    + '<div class="card settle"><h2>🧾 حساب الأسبوع — السبت ' + esc(dayLabelAr(a.week_start))
-    + ' لحد الجمعة ' + esc(dayLabelAr(a.week_end)) + '</h2>'
+    + '<div class="card settle"><h2>' + periodTitle + '</h2>'
     + '<div class="acc-line"><span>✅ طلبات سلّمتها</span><span class="acc-val">' + esc(a.orders_count) + ' طلب</span></div>'
     + '<div class="acc-line"><span>💵 كاش حصّلته — مطلوب سداده لصاحب المتجر</span><span class="acc-val">' + money(a.cash_total) + '</span></div>'
     + '<div class="acc-line"><span>🛵 أجرتك (' + money(a.wage_per_order) + ' على كل طلب × ' + esc(a.orders_count) + ')</span><span class="acc-val">' + money(a.wage_total) + '</span></div>'
     + netHtml
     + '<p class="hint" style="margin:0">الطلبات المدفوعة إلكترونيًا (فودافون كاش / إنستا باي) بتدخل في عدد الطلبات وأجرتك، بس مش بتدخل في الكاش المطلوب سداده. الأجرة بتتخصم من الكاش عند السداد يوم الجمعة.</p>'
     + '</div>'
-    + '<h2 class="sec-title">✅ طلبات الأسبوع المسلّمة (' + esc(a.orders_count) + ')</h2>'
+    + '<h2 class="sec-title">✅ طلبات ' + (isWeek ? 'الأسبوع' : 'الفترة') + ' المسلّمة (' + esc(a.orders_count) + ')</h2>'
     + ordersHtml;
-
-  var btns = $("accountWrap").querySelectorAll("[data-week]");
-  for (var i = 0; i < btns.length; i++) btns[i].addEventListener("click", function(){
+  wireAccountControls();
+}
+function wireAccountControls(){
+  var wrap = $("accountWrap"), i, btns;
+  btns = wrap.querySelectorAll("[data-accmode]");
+  for (i = 0; i < btns.length; i++) btns[i].addEventListener("click", function(){
+    state.accountMode = this.getAttribute("data-accmode");
+    loadAccount(null, false);
+  });
+  btns = wrap.querySelectorAll("[data-week]");
+  for (i = 0; i < btns.length; i++) btns[i].addEventListener("click", function(){
     loadAccount(this.getAttribute("data-week"), false);
+  });
+  var mg = $("accMonthGo");
+  if (mg) mg.addEventListener("click", function(){
+    var v = $("accMonth").value;
+    if (!/^\d{4}-\d{2}$/.test(v)) { toast("اختار الشهر الأول 🙏"); return; }
+    state.accountMonth = v;
+    loadAccount(null, false);
+  });
+  var cg = $("accCustomGo");
+  if (cg) cg.addEventListener("click", function(){
+    var f = $("accFrom").value, t = $("accTo").value;
+    if (!f || !t) { toast("اختار تاريخ البداية والنهاية 🙏"); return; }
+    if (f > t) { toast("تاريخ البداية بعد تاريخ النهاية — بدّلهم 🙏"); return; }
+    state.accountFrom = f; state.accountTo = t;
+    loadAccount(null, false);
   });
 }
 

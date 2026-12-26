@@ -556,6 +556,7 @@ var state = {
   orders: [], pending: [], assistants: [], assistantsLoaded: false,
   drivers: [], driversBackendOk: null, editingDriverId: null,
   driverAccounts: null, driverAccountsWeek: "", driverAccountsOk: null,
+  driverAccountsMode: "week", driverAccountsMonth: "", driverAccountsFrom: "", driverAccountsTo: "",
   feedback: [], newFeedbackCount: 0,
   newOrdersCount: 0
 };
@@ -1510,7 +1511,7 @@ function logout(silent){
   localStorage.removeItem("wm_token"); localStorage.removeItem("wm_role"); localStorage.removeItem("wm_username");
   state.pending = []; state.orders = []; state.newOrdersCount = 0; state.feedback = []; state.newFeedbackCount = 0; state.assistants = []; state.assistantsLoaded = false;
   state.drivers = []; state.driversBackendOk = null; state.editingDriverId = null;
-  state.driverAccounts = null; state.driverAccountsWeek = ""; state.driverAccountsOk = null;
+  state.driverAccounts = null; state.driverAccountsWeek = ""; state.driverAccountsOk = null; state.driverAccountsMode = "week";
   exitAdmin();
   updateAuthUI();
   if (!silent) toast("تم تسجيل الخروج 👋");
@@ -1611,11 +1612,15 @@ function refreshAdminData(){
   if (isOwner()) jobs.push(rawApi("getDrivers", {}, true).then(function(j){
     state.drivers = j.data || []; state.driversBackendOk = true;
   }).catch(function(){ state.drivers = []; state.driversBackendOk = false; }));
-  if (isOwner()) jobs.push(rawApi("getDriverAccounts",
-    state.driverAccountsWeek ? { week_start: state.driverAccountsWeek } : {}, true).then(function(j){
-    state.driverAccounts = j.data || null; state.driverAccountsOk = true;
-    if (j.data && j.data.week_start) state.driverAccountsWeek = j.data.week_start;
-  }).catch(function(){ state.driverAccounts = null; state.driverAccountsOk = false; }));
+  if (isOwner()) {
+    var accRangeReq = driverAccountsRange();
+    var accParams = accRangeReq ? { date_from: accRangeReq.from, date_to: accRangeReq.to }
+      : (state.driverAccountsWeek ? { week_start: state.driverAccountsWeek } : {});
+    jobs.push(rawApi("getDriverAccounts", accParams, true).then(function(j){
+      state.driverAccounts = j.data || null; state.driverAccountsOk = true;
+      if (!accRangeReq && j.data && j.data.week_start) state.driverAccountsWeek = j.data.week_start;
+    }).catch(function(){ state.driverAccounts = null; state.driverAccountsOk = false; }));
+  }
   Promise.all(jobs).then(function(){ if (state.view === "admin") renderAdmin(); })
     .catch(function(){ if (state.view === "admin") renderAdmin(); });
 }
@@ -2067,6 +2072,26 @@ function mgrDayLabel(dayStr){
   try { return new Date(dayStr + "T12:00:00Z").toLocaleDateString("ar-EG", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }); }
   catch(e){ return dayStr; }
 }
+/* فترة حساب السائق: أسبوعي سبت–جمعة (تعليم السداد) أو شهري أو من يوم ليوم
+   (مراجعة بس). بيرجع {from,to} أو null للأسبوعي. */
+function accCairoToday(){ return cairoDateStr(new Date().toISOString()); }
+function accMonthRange(ym){
+  var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
+  var last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { from: ym + "-01", to: ym + "-" + (last < 10 ? "0" : "") + last };
+}
+function driverAccountsRange(){
+  if (state.driverAccountsMode === "month") {
+    if (!state.driverAccountsMonth) state.driverAccountsMonth = accCairoToday().slice(0, 7);
+    return accMonthRange(state.driverAccountsMonth);
+  }
+  if (state.driverAccountsMode === "custom") {
+    if (!state.driverAccountsFrom) state.driverAccountsFrom = accCairoToday().slice(0, 8) + "01";
+    if (!state.driverAccountsTo) state.driverAccountsTo = accCairoToday();
+    return { from: state.driverAccountsFrom, to: state.driverAccountsTo };
+  }
+  return null;
+}
 /* تفاصيل طلب كاملة من داخل كارت حساب السائق (المالك بس، طلب وحيد
    2026-12-26: «بمشاكل طلبتوا بكل حاجه تخص اي طلب لو حبيت ارجعوا»).
    البيانات من الطلبات والشكاوى المحملة أصلًا في المدير — من غير endpoints. */
@@ -2134,18 +2159,46 @@ function accOrderDetailsHtml(o, wage){
    سبت–جمعة والمحاسبة كل جمعة، تعليم السداد عشان الأسبوع ميتحسبش مرتين. */
 function driverAccountsHtml(){
   var html = '<h2 class="sec-title">💰 حسابات السائقين والسداد — المحاسبة كل جمعة</h2>';
+  var isWeek = state.driverAccountsMode === "week";
+  var range = driverAccountsRange();
+  var periodRow = '<div class="adm-actions" style="flex-wrap:wrap">'
+    + [["week", "📅 أسبوعي"], ["month", "🗓️ شهري"], ["custom", "🔍 من يوم ليوم"]].map(function(m){
+        return '<button type="button" class="' + (state.driverAccountsMode === m[0] ? "btn-done" : "btn-prep")
+          + '" data-accmode="' + m[0] + '">' + m[1] + '</button>';
+      }).join("") + '</div>';
+  var periodCtl = "";
+  if (state.driverAccountsMode === "month") {
+    periodCtl = '<div class="field" style="margin-top:.5rem"><label>اختار الشهر</label>'
+      + '<input type="month" id="accMonthInput" value="' + esc(state.driverAccountsMonth) + '"></div>'
+      + '<div class="adm-actions"><button type="button" class="btn-done" id="accMonthGo">عرض حساب الشهر</button></div>';
+  } else if (state.driverAccountsMode === "custom") {
+    periodCtl = '<div class="field" style="margin-top:.5rem"><label>من يوم</label>'
+      + '<input type="date" id="accFromInput" value="' + esc(state.driverAccountsFrom) + '"></div>'
+      + '<div class="field"><label>ليوم</label>'
+      + '<input type="date" id="accToInput" value="' + esc(state.driverAccountsTo) + '"></div>'
+      + '<div class="adm-actions"><button type="button" class="btn-done" id="accCustomGo">عرض حساب الفترة</button></div>';
+  }
   if (state.driverAccountsOk === false || !state.driverAccounts) {
     return html + '<div class="adm-card"><b>💰 قسم الحسابات بيجهز</b>'
-      + '<div class="sub" style="margin-top:.4rem;line-height:1.7">هيظهر هنا حساب كل سائق أسبوعيًا (طلبات مسلّمة، كاش مطلوب سداده، أجرة 30 جنيه على كل طلب، والصافي) بعد تحديث الخلفية. السواقين والطلبات شغالين عادي دلوقتي.</div></div>';
+      + '<div class="sub" style="margin-top:.4rem;line-height:1.7">هيظهر هنا حساب كل سائق (طلبات مسلّمة، كاش مطلوب سداده، أجرة 30 جنيه على كل طلب، والصافي) بعد تحديث الخلفية. السواقين والطلبات شغالين عادي دلوقتي.</div></div>';
   }
   var acc = state.driverAccounts;
-  html += '<div class="adm-card"><div class="sub" style="line-height:1.75">أسبوع المحاسبة من <b>السبت ' + esc(mgrDayLabel(acc.week_start)) + '</b> لحد <b>الجمعة ' + esc(mgrDayLabel(acc.week_end)) + '</b>. أجرة السائق <b>' + money(acc.wage_per_order) + ' على كل طلب مسلّم</b>، والأجرة تتخصم من الكاش اللي حصّله عند السداد. الطلبات الإلكترونية تدخل العدد والأجرة ومش بتدخل الكاش.</div>'
-    + '<div class="adm-actions" style="flex-wrap:wrap">'
+  /* خلفية قبل v13 بتتجاهل الفترة وترجع الأسبوعي — منعرّضش أرقام أسبوع على إنها فترة */
+  if (!isWeek && range && acc.date_from !== range.from) {
+    return html + '<div class="adm-card">' + periodRow + periodCtl
+      + '<div class="sub" style="margin-top:.5rem;line-height:1.75"><b>🗓️ حساب الفترة (شهري / من يوم ليوم) بيجهز</b> — هيشتغل بعد تحديث الخلفية. الحساب الأسبوعي وتعليم السداد شغالين عادي دلوقتي من زرار «📅 أسبوعي».</div></div>';
+  }
+  var periodTxt = isWeek
+    ? 'أسبوع المحاسبة من <b>السبت ' + esc(mgrDayLabel(acc.week_start)) + '</b> لحد <b>الجمعة ' + esc(mgrDayLabel(acc.week_end)) + '</b>.'
+    : 'فترة المراجعة من <b>' + esc(mgrDayLabel(acc.date_from)) + '</b> لحد <b>' + esc(mgrDayLabel(acc.date_to)) + '</b>. <b>دي فترة مراجعة — تعليم السداد من الوضع الأسبوعي.</b>';
+  html += '<div class="adm-card"><div class="sub" style="line-height:1.75">' + periodTxt + ' أجرة السائق <b>' + money(acc.wage_per_order) + ' على كل طلب مسلّم</b>، والأجرة تتخصم من الكاش اللي حصّله عند السداد. الطلبات الإلكترونية تدخل العدد والأجرة ومش بتدخل الكاش.</div>'
+    + periodRow + periodCtl
+    + (isWeek ? '<div class="adm-actions" style="flex-wrap:wrap">'
     + (acc.weeks || []).map(function(w, i){
         var name = w.is_current ? "الأسبوع ده" : i === 1 ? "الأسبوع اللي فات" : "من " + i + " أسابيع";
         return '<button type="button" class="' + (w.week_start === acc.week_start ? "btn-done" : "btn-prep") + '" data-accweek="' + esc(w.week_start) + '">' + name + '<br><small>السبت ' + esc(mgrDayLabel(w.week_start)) + '</small></button>';
       }).join("")
-    + '</div></div>';
+    + '</div>' : '') + '</div>';
   if (!acc.drivers || !acc.drivers.length) {
     return html + '<div class="empty-msg">مفيش سواقين لسه 🛵</div>';
   }
@@ -2157,7 +2210,7 @@ function driverAccountsHtml(){
     var settled = d.settled || {};
     var ordersList = (d.orders && d.orders.length)
       ? '<div class="sub" style="margin-top:.45rem;line-height:1.9">'
-        + '<div><b>🧾 طلبات الأسبوع المسلّمة — دوس «تفاصيل الطلب» عشان ترجع لأي طلب بكل حاجته ومشاكله:</b></div>'
+        + '<div><b>🧾 طلبات ' + (isWeek ? 'الأسبوع' : 'الفترة') + ' المسلّمة — دوس «تفاصيل الطلب» عشان ترجع لأي طلب بكل حاجته ومشاكله:</b></div>'
         + d.orders.map(function(o){
           var boxId = "accOrder-" + d.driver_id + "-" + o.id;
           return '<div class="acc-order"><div class="acc-order-line"><span>✅ طلب #' + esc(o.id) + ' — ' + esc(mgrDayLabel(o.day)) + ' — '
@@ -2165,20 +2218,22 @@ function driverAccountsHtml(){
             + '</span><button type="button" data-accorder="' + boxId + '">🔍 تفاصيل الطلب</button></div>'
             + '<div id="' + boxId + '" class="hidden">' + accOrderDetailsHtml(o, d.wage_per_order) + '</div></div>';
         }).join("") + '</div>'
-      : '<div class="sub" style="margin-top:.45rem">مفيش طلبات مسلّمة في الأسبوع ده.</div>';
+      : '<div class="sub" style="margin-top:.45rem">مفيش طلبات مسلّمة في ' + (isWeek ? 'الأسبوع ده' : 'الفترة دي') + '.</div>';
     return '<div class="adm-card"><div class="adm-row"><div class="adm-info"><b>🛵 ' + esc(d.driver_name) + '</b>'
       + (d.is_active ? '' : ' <span class="status-pill st-cancelled">موقوف ⏸️</span>')
-      + (settled.is_settled ? ' <span class="status-pill st-delivered">✅ اتحاسب</span>' : ' <span class="status-pill st-preparing">لسه ما اتحاسبش</span>')
+      + (isWeek || settled.is_settled
+          ? (settled.is_settled ? ' <span class="status-pill st-delivered">✅ اتحاسب</span>' : ' <span class="status-pill st-preparing">لسه ما اتحاسبش</span>')
+          : ' <span class="status-pill st-preparing">فترة مراجعة</span>')
       + '<div class="sub" style="line-height:1.85">✅ سلّم <b>' + esc(d.orders_count) + ' طلب</b> — 💵 كاش مطلوب سداده: <b>' + money(d.cash_total) + '</b>'
       + '<br>🛵 أجرته (' + money(d.wage_per_order) + ' × ' + esc(d.orders_count) + '): <b>' + money(d.wage_total) + '</b>'
       + '<br>' + netLine
       + (settled.is_settled && settled.settled_at ? '<br>✅ اتعلّم إنه اتحاسب بتاريخ ' + esc(String(settled.settled_at).slice(0, 10)) : '')
       + '</div>' + ordersList + '</div></div>'
-      + '<div class="adm-actions">'
+      + (isWeek ? '<div class="adm-actions">'
       + (settled.is_settled
           ? '<button type="button" class="btn-cancel" data-accunsettle="' + d.driver_id + '">↩️ إلغاء علامة المحاسبة</button>'
           : '<button type="button" class="btn-done" data-accsettle="' + d.driver_id + '">✅ تمت المحاسبة والسداد</button>')
-      + '</div></div>';
+      + '</div>' : '') + '</div>';
   }).join("");
   return html;
 }
@@ -2333,6 +2388,27 @@ function renderAdminDrivers(body){
     if (!box) return;
     box.classList.toggle("hidden");
     this.textContent = box.classList.contains("hidden") ? "🔍 تفاصيل الطلب" : "🔼 اقفل التفاصيل";
+  });
+  /* حسابات السائقين: مبدّل الفترة (أسبوعي/شهري/من يوم ليوم) */
+  btns = body.querySelectorAll("[data-accmode]");
+  for (i = 0; i < btns.length; i++) btns[i].addEventListener("click", function(){
+    state.driverAccountsMode = this.getAttribute("data-accmode");
+    refreshAdminData();
+  });
+  var accMonthGo = $("accMonthGo");
+  if (accMonthGo) accMonthGo.addEventListener("click", function(){
+    var v = $("accMonthInput").value;
+    if (!/^\d{4}-\d{2}$/.test(v)) { toast("اختار الشهر الأول 🙏"); return; }
+    state.driverAccountsMonth = v;
+    refreshAdminData();
+  });
+  var accCustomGo = $("accCustomGo");
+  if (accCustomGo) accCustomGo.addEventListener("click", function(){
+    var f = $("accFromInput").value, t = $("accToInput").value;
+    if (!f || !t) { toast("اختار تاريخ البداية والنهاية 🙏"); return; }
+    if (f > t) { toast("تاريخ البداية بعد تاريخ النهاية — بدّلهم 🙏"); return; }
+    state.driverAccountsFrom = f; state.driverAccountsTo = t;
+    refreshAdminData();
   });
   /* حسابات السائقين: تبديل الأسبوع + تعليم/إلغاء المحاسبة والسداد */
   btns = body.querySelectorAll("[data-accweek]");
