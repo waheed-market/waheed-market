@@ -141,6 +141,29 @@
   .status-btn{margin-top:.4rem;font-size:1.2rem;min-height:3.8rem;border-radius:14px}
   .refresh-note{text-align:center;color:var(--muted);font-size:.82rem;font-weight:700;margin-top:1rem}
 
+  /* ---------- حسابي والسداد الأسبوعي ---------- */
+  .driver-tabs{display:flex;gap:.5rem;margin-bottom:.9rem}
+  .driver-tabs button{flex:1;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);border-radius:12px;padding:.75rem .4rem;font-weight:900;font-size:1.02rem;cursor:pointer;min-height:3.3rem}
+  .driver-tabs button.sel{background:var(--brand-dark);border-color:var(--brand-dark);color:#fff}
+  .week-row{display:flex;gap:.45rem;flex-wrap:wrap;margin-bottom:.8rem}
+  .week-row button{flex:1;min-width:calc(50% - .45rem);border:1.5px solid var(--line);background:var(--surface);color:var(--ink);border-radius:12px;padding:.6rem .35rem;font-weight:900;font-size:.92rem;cursor:pointer;min-height:3.1rem;line-height:1.5}
+  .week-row button.sel{background:var(--brand-soft);border-color:var(--brand);color:var(--brand-dark)}
+  @media (prefers-color-scheme: dark){.week-row button.sel{color:var(--brand)}}
+  .week-row button .wk-sub{display:block;font-size:.78rem;font-weight:800;color:var(--muted)}
+  .week-row button.sel .wk-sub{color:inherit;opacity:.85}
+  .acc-line{display:flex;justify-content:space-between;gap:.7rem;font-weight:800;font-size:1.02rem;padding:.55rem 0;border-bottom:1px dashed var(--line);line-height:1.6}
+  .acc-line:last-child{border-bottom:none}
+  .acc-line .acc-val{font-weight:900;white-space:nowrap}
+  .acc-net{border-radius:12px;padding:.9rem;font-weight:900;font-size:1.22rem;text-align:center;line-height:1.6;margin:.8rem 0}
+  .acc-net.pay{background:var(--accent-soft);border:2px solid var(--accent);color:var(--accent)}
+  .acc-net.get{background:var(--brand-soft);border:2px solid var(--brand);color:var(--brand-dark)}
+  @media (prefers-color-scheme: dark){.acc-net.get{color:var(--brand)}}
+  .acc-net .acc-sub{display:block;font-size:.9rem;font-weight:800;opacity:.92}
+  .acc-settled{border-radius:12px;padding:.75rem .9rem;font-weight:900;text-align:center;line-height:1.65;margin-bottom:.8rem}
+  .acc-settled.yes{background:var(--brand-soft);border:2px solid var(--brand);color:var(--brand-dark)}
+  @media (prefers-color-scheme: dark){.acc-settled.yes{color:var(--brand)}}
+  .acc-settled.no{background:var(--surface2);border:1.5px dashed var(--line);color:var(--muted)}
+
   /* ---------- تأكيد + توست (نفس أسلوب المتجر) ---------- */
   .overlay{position:fixed;inset:0;background:rgba(25,15,5,.55);z-index:60;display:flex;align-items:flex-end;justify-content:center}
   @media(min-width:700px){.overlay{align-items:center;padding:1rem}}
@@ -194,12 +217,25 @@
 
   <!-- قائمة الطلبات + التسوية -->
   <section id="listView" class="hidden">
+    <div class="driver-tabs" role="tablist">
+      <button type="button" id="tabOrders" class="sel">🧾 طلباتي</button>
+      <button type="button" id="tabAccount">💰 حسابي والسداد</button>
+    </div>
     <div id="listError" class="err-box hidden" role="alert"></div>
     <div id="settleWrap"></div>
     <h2 class="sec-title">🧾 طلباتي الجارية</h2>
     <div id="runningWrap"></div>
     <div id="doneWrap"></div>
     <p class="refresh-note" id="refreshNote"></p>
+  </section>
+
+  <!-- حسابي والسداد الأسبوعي -->
+  <section id="accountView" class="hidden">
+    <div class="driver-tabs" role="tablist">
+      <button type="button" id="tabOrders2">🧾 طلباتي</button>
+      <button type="button" id="tabAccount2" class="sel">💰 حسابي والسداد</button>
+    </div>
+    <div id="accountWrap"></div>
   </section>
 
   <!-- تفاصيل طلب -->
@@ -225,6 +261,9 @@ var state = {
   orders: [],          // جارية كاملة + مسلّمة النهاردة مختصرة (من الخلفية)
   settlement: null,
   openOrderId: null,   // الطلب المفتوح في شاشة التفاصيل
+  account: null,       // حساب الأسبوع المعروض (getDriverAccount)
+  accountWeek: "",     // بداية الأسبوع المعروض (السبت) — فاضي = الأسبوع الحالي
+  accountLoading: false,
   busy: false,         // إرسال حالة شغال — نمنع التكرار وإعادة الرسم فوقه
   timer: null,
   lastRefresh: null
@@ -300,10 +339,10 @@ function isTokenDead(e){
 
 /* ---------- الشاشات ---------- */
 function show(view){
-  ["loginView", "loadingView", "listView", "detailView"].forEach(function(id){
+  ["loginView", "loadingView", "listView", "accountView", "detailView"].forEach(function(id){
     $(id).classList.toggle("hidden", id !== view);
   });
-  var loggedIn = view === "listView" || view === "detailView";
+  var loggedIn = view === "listView" || view === "accountView" || view === "detailView";
   $("refreshBtn").classList.toggle("hidden", !loggedIn);
   $("logoutBtn").classList.toggle("hidden", !loggedIn);
   $("driverNameLine").textContent = loggedIn && state.driverName
@@ -321,6 +360,7 @@ function showLogin(msg){
 function logout(msg){
   state.token = ""; state.driverName = "";
   state.orders = []; state.settlement = null;
+  state.account = null; state.accountWeek = "";
   try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(NAME_KEY); } catch (e) {}
   showLogin(msg || "");
 }
@@ -360,7 +400,19 @@ $("logoutBtn").addEventListener("click", function(){
     toast("خرجت 👋");
   });
 });
-$("refreshBtn").addEventListener("click", function(){ refresh(true); });
+$("refreshBtn").addEventListener("click", function(){
+  refresh(true);
+  if (!$("accountView").classList.contains("hidden")) loadAccount(state.accountWeek, true);
+});
+$("tabOrders").addEventListener("click", function(){ show("listView"); renderList(); });
+$("tabOrders2").addEventListener("click", function(){ show("listView"); renderList(); window.scrollTo({ top: 0 }); });
+$("tabAccount").addEventListener("click", openAccount);
+$("tabAccount2").addEventListener("click", openAccount);
+function openAccount(){
+  show("accountView");
+  window.scrollTo({ top: 0 });
+  loadAccount(state.accountWeek, false);
+}
 
 /* ---------- جلب الطلبات ---------- */
 function enterApp(){
@@ -666,6 +718,101 @@ function sendStatus(o, step){
     if (isTokenDead(e)) { logout("انتهت جلستك — ادخل برقمك والكود تاني 🙏"); return; }
     toast("⚠️ " + (e.serverError ? e.message : "مقدرناش نبعت الحالة — اتأكد من النت وجرّب تاني"));
     renderDetail();
+  });
+}
+
+/* ---------- حسابي والسداد الأسبوعي ----------
+   أسبوع المحاسبة سبت–جمعة والمحاسبة كل جمعة. أجرة 30 جنيه على كل طلب
+   مسلّم، والكاش اللي حصّله السائق مطلوب سداده لصاحب المتجر، والصافي
+   بعد خصم الأجرة من الكاش. السائق يشوف حسابه هو بس. */
+function dayLabelAr(dayStr){
+  if (!dayStr) return "";
+  try {
+    return new Date(dayStr + "T12:00:00Z").toLocaleDateString("ar-EG",
+      { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
+  } catch (e) { return dayStr; }
+}
+function loadAccount(weekStart, manual){
+  if (!state.token || state.accountLoading) return;
+  state.accountLoading = true;
+  if (!state.account) {
+    $("accountWrap").innerHTML = '<div class="loader"><div class="spinner"></div>بيحمّل حسابك…</div>';
+  }
+  var params = { driver_token: state.token };
+  if (weekStart) params.week_start = weekStart;
+  api("getDriverAccount", params).then(function(j){
+    state.accountLoading = false;
+    state.account = j.data || null;
+    if (state.account) state.accountWeek = state.account.week_start || "";
+    renderAccount();
+    if (manual) toast("اتحدّث حسابك ✅");
+  }).catch(function(e){
+    state.accountLoading = false;
+    if (isTokenDead(e)) { logout("انتهت جلستك — ادخل برقمك والكود تاني 🙏"); return; }
+    /* خلفية لسه قديمة (قبل v12) أو النت قطع: رسالة واضحة من غير ما نكسر الطلبات */
+    $("accountWrap").innerHTML = '<div class="empty-msg">💰 صفحة الحساب والسداد بتجهز<br>'
+      + 'لو لسه مش شغالة، جرّب تاني بعد شوية — طلباتك شغالة عادي من تبويب «🧾 طلباتي».'
+      + '<br><button type="button" class="big-btn btn-brand" style="margin-top:.9rem" id="accRetry">🔄 حاول تاني</button></div>';
+    var rb = $("accRetry");
+    if (rb) rb.addEventListener("click", function(){ state.account = null; loadAccount(state.accountWeek, false); });
+  });
+}
+function renderAccount(){
+  var a = state.account;
+  if (!a) return;
+  var weeks = a.weeks || [];
+  var weekBtns = weeks.map(function(w, i){
+    var name = w.is_current ? "الأسبوع ده" : i === 1 ? "الأسبوع اللي فات" : "من " + (i) + " أسابيع";
+    return '<button type="button" data-week="' + esc(w.week_start) + '"'
+      + (w.week_start === a.week_start ? ' class="sel"' : '') + '>' + name
+      + '<span class="wk-sub">السبت ' + esc(dayLabelAr(w.week_start)) + ' — الجمعة ' + esc(dayLabelAr(w.week_end))
+      + (w.is_settled ? ' — ✅ اتحاسبت' : '') + '</span></button>';
+  }).join("");
+
+  var settled = a.settled || {};
+  var settledHtml = settled.is_settled
+    ? '<div class="acc-settled yes">✅ اتحاسبت على الأسبوع ده'
+      + (settled.settled_at ? ' — بتاريخ ' + esc(dateTimeLabel(settled.settled_at)) : '') + '</div>'
+    : '<div class="acc-settled no">⏳ لسه ما اتحاسبتش على الأسبوع ده — المحاسبة كل يوم جمعة مع صاحب المتجر</div>';
+
+  var net = Number(a.net) || 0;
+  var netHtml = net > 0
+    ? '<div class="acc-net pay">الصافي: تسلّم ' + money(net) + ' لصاحب المتجر'
+      + '<span class="acc-sub">ده الكاش اللي حصّلته بعد ما خصمنا أجرتك منه</span></div>'
+    : net < 0
+    ? '<div class="acc-net get">الصافي: صاحب المتجر يديك ' + money(-net)
+      + '<span class="acc-sub">أجرتك أكبر من الكاش اللي حصّلته، فالفرق ليك</span></div>'
+    : '<div class="acc-net get">الصافي: صفر — مفيش فلوس تتبادل'
+      + '<span class="acc-sub">الكاش اللي حصّلته قد أجرتك بالظبط</span></div>';
+
+  var ordersHtml = (a.orders && a.orders.length)
+    ? a.orders.map(function(o){
+        var pay = o.is_cash
+          ? '<span class="dr-pay cash">💵 حصّلت ' + money(o.collect_amount) + '</span>'
+          : '<span class="dr-pay paid">✅ ' + esc(payLabel(o.payment_method)) + '</span>';
+        return '<div class="done-row"><span class="dr-id">طلب #' + esc(o.id) + '</span>'
+          + '<span class="dr-time">' + esc(dayLabelAr(o.day)) + '</span>' + pay + '</div>';
+      }).join("")
+    : '<div class="empty-msg">مفيش طلبات مسلّمة في الأسبوع ده لسه 🛵</div>';
+
+  $("accountWrap").innerHTML =
+    '<h2 class="sec-title" style="margin-top:0">💰 حسابي والسداد</h2>'
+    + '<div class="week-row">' + weekBtns + '</div>'
+    + settledHtml
+    + '<div class="card settle"><h2>🧾 حساب الأسبوع — السبت ' + esc(dayLabelAr(a.week_start))
+    + ' لحد الجمعة ' + esc(dayLabelAr(a.week_end)) + '</h2>'
+    + '<div class="acc-line"><span>✅ طلبات سلّمتها</span><span class="acc-val">' + esc(a.orders_count) + ' طلب</span></div>'
+    + '<div class="acc-line"><span>💵 كاش حصّلته — مطلوب سداده لصاحب المتجر</span><span class="acc-val">' + money(a.cash_total) + '</span></div>'
+    + '<div class="acc-line"><span>🛵 أجرتك (' + money(a.wage_per_order) + ' على كل طلب × ' + esc(a.orders_count) + ')</span><span class="acc-val">' + money(a.wage_total) + '</span></div>'
+    + netHtml
+    + '<p class="hint" style="margin:0">الطلبات المدفوعة إلكترونيًا (فودافون كاش / إنستا باي) بتدخل في عدد الطلبات وأجرتك، بس مش بتدخل في الكاش المطلوب سداده. الأجرة بتتخصم من الكاش عند السداد يوم الجمعة.</p>'
+    + '</div>'
+    + '<h2 class="sec-title">✅ طلبات الأسبوع المسلّمة (' + esc(a.orders_count) + ')</h2>'
+    + ordersHtml;
+
+  var btns = $("accountWrap").querySelectorAll("[data-week]");
+  for (var i = 0; i < btns.length; i++) btns[i].addEventListener("click", function(){
+    loadAccount(this.getAttribute("data-week"), false);
   });
 }
 
